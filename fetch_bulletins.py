@@ -239,6 +239,16 @@ def main():
 
     print("\n".join(warnings), file=sys.stderr)
     print("\n".join(errors), file=sys.stderr)
+
+    # Persist diagnostics so failures are visible even when the job fails.
+    with open("fetch_errors.log", "w") as f:
+        for w in warnings:
+            f.write(w + "\n")
+        for e in errors:
+            f.write(e + "\n")
+        f.write(f"\nSummary: {len(new)} new records, {len(old)} old records, "
+                f"{len(errors)} errors, {len(warnings)} warnings\n")
+
     # Fail (GitHub emails you) only if nothing at all could be collected,
     # or the current month failed to be fetched.
     if errors and not new and not old:
