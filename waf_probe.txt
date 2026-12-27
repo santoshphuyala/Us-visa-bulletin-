@@ -1,11 +1,6 @@
 === curl HTTP/1.1 ===
 HTTP 403
-=== Proxy services ===
-=== codetabs ===
-codetabs: HTTP 521, size=16, has_bulletin=False
-=== corsproxy ===
-corsproxy: HTTP 401, size=81, has_bulletin=False
-=== allorigins ===
-allorigins: HTTP 522, size=16, has_bulletin=False
-=== thingproxy ===
-thingproxy: HTTP 000, size=16, has_bulletin=False
+=== seleniumbase UC ===
+=== seleniumbase UC ===
+seleniumbase UC: failed: 
+ Element {table} was not found after 30 seconds!
