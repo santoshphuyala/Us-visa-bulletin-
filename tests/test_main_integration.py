@@ -13,36 +13,27 @@ from unittest import mock
 import fetch_bulletins as fb
 
 
-PAGE_BOTH = """A. Final Action Dates for Family-Sponsored Preference Class
+PAGE_BOTH = """## A. Final Action Dates for Family-Sponsored Preference Class
 
-Family-Sponsored
-All Chargeability Areas Except Those Listed
-CHINA-mainland born
-INDIA  MEXICO  PHILIPPINES
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 01Jan24 | 01Jan24 | 01Jan24 | 01Jan24 | 01Jan24 |
+| F2A | 01Jan24 | 01Jan24 | 01Jan24 | 01Jan24 | 01Jan24 |
 
-F1  01Jan24  01Jan24  01Jan24  01Jan24  01Jan24
-F2A  01Jan24  01Jan24  01Jan24  01Jan24  01Jan24
+## B. Dates for Filing Family-Sponsored Visa Applications
 
-B. Dates for Filing Family-Sponsored Visa Applications
-
-Family-Sponsored
-All Chargeability Areas Except Those Listed
-CHINA-mainland born
-INDIA  MEXICO  PHILIPPINES
-
-F1  01Mar24  01Mar24  01Mar24  01Mar24  01Mar24
-F2A  01Mar24  01Mar24  01Mar24  01Mar24  01Mar24
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 01Mar24 | 01Mar24 | 01Mar24 | 01Mar24 | 01Mar24 |
+| F2A | 01Mar24 | 01Mar24 | 01Mar24 | 01Mar24 | 01Mar24 |
 """
 
-PARTIAL_PAGE = """A. Final Action Dates for Family-Sponsored Preference Class
+PARTIAL_PAGE = """## A. Final Action Dates for Family-Sponsored Preference Class
 
-Family-Sponsored
-All Chargeability Areas Except Those Listed
-CHINA-mainland born
-INDIA  MEXICO  PHILIPPINES
-
-F1  01Jan24  01Jan24  01Jan24  01Jan24  01Jan24
-F2A  01Jan24  01Jan24  01Jan24  01Jan24  01Jan24
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 01Jan24 | 01Jan24 | 01Jan24 | 01Jan24 | 01Jan24 |
+| F2A | 01Jan24 | 01Jan24 | 01Jan24 | 01Jan24 | 01Jan24 |
 """
 
 

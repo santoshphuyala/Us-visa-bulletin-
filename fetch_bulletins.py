@@ -1,17 +1,17 @@
 """Collect US Visa Bulletin tables (current + future months) into bulletins.json.
 
-Fetches the PDF version of each bulletin via the r.jina.ai reader proxy,
+Fetches the PDF version of each bulletin through the cors.tools proxy,
 which bypasses the Cloudflare WAF that blocks direct access to
-travel.state.gov from CI runners.
+travel.state.gov from CI runners.  The proxy returns the PDF content
+as clean Markdown with pipe-delimited tables.
 """
 import json, os, re, sys, time, datetime as dt
-import urllib.request, urllib.error
+import urllib.request, urllib.error, urllib.parse
 
 PDF_BASE = "https://travel.state.gov/content/dam/visas/Bulletins"
-READER = "https://r.jina.ai/"
+PROXY_BASE = "https://cors.tools/proxy?url="
 OUT = "bulletins.json"
 NEW_FILE = "new_bulletin.txt"
-COOKIE_JAR = ".cookies.txt"
 MONTHS = "january february march april may june july august september october november december".split()
 MON = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
 AREAS = ["All other (incl. Nepal)", "China", "India", "Mexico", "Philippines"]
@@ -20,11 +20,11 @@ AREAS = ["All other (incl. Nepal)", "China", "India", "Mexico", "Philippines"]
 YEAR_PIVOT = 60
 
 # Matches date values (DDMMMYY with optional spaces, or standalone C/U)
-# in PDF text lines.  Case-insensitive because r.jina.ai may return mixed
-# case.  Word boundaries prevent matching C in C5, U in NU, etc.
+# in table cells.  Case-insensitive.  Word boundaries prevent matching
+# C in C5, U in NU, etc.
 DATE_RE = re.compile(r'\d{1,2}\s*[A-Z]{3}\s*\d{2}|\b[CU]\b', re.IGNORECASE)
 
-# Realistic browser headers sent to the r.jina.ai reader.
+# Realistic browser headers sent to the cors.tools proxy.
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
@@ -38,9 +38,9 @@ def pdf_url(y, m):
     return f"{PDF_BASE}/visabulletin_{MONTHS[m-1].capitalize()}{y}_vF.pdf"
 
 
-def reader_url(u):
-    """Prefix a URL with the r.jina.ai reader proxy."""
-    return f"{READER}{u}"
+def proxy_url(u):
+    """Build a cors.tools proxy URL for the given target URL."""
+    return f"{PROXY_BASE}{urllib.parse.quote(u, safe='')}"
 
 
 def date(text):
@@ -77,27 +77,25 @@ def category(label):
 
 
 def parse(text, month):
-    """Parse PDF text into records. Returns (records, issues).
+    """Parse markdown bulletin text into records. Returns (records, issues).
 
-    The PDF text from r.jina.ai has a simple line-based structure:
+    The cors.tools proxy returns the PDF as clean Markdown with pipe-
+    delimited tables.  Each chart table has a header row like:
 
-      A. Final Action Dates for Family-Sponsored ...
-      Family-Sponsored
-      All Chargeability Areas Except Those Listed
-      CHINA-mainland born
-      INDIA  MEXICO  PHILIPPINES
-      F1  22JAN21  22JAN21  22JAN21  22SEP08  01NOV13
-      F2A  22NOV26  22NOV26  22NOV26  22MAY26  22NOV26
+      | Family-Sponsored | All Chargeability Areas Except Those Listed |
+        CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
 
-    Some rows have the category on one line and the dates on the next
-    (e.g. "Certain Religious Workers" followed by "15DEC22 ..."), and
-    some have a continuation line starting with ">" (e.g. "5th Unreserved").
+    followed by a separator row, then data rows:
+
+      | F1 | 22JAN21 | 22JAN21 | 22JAN21 | 22SEP08 | 01NOV13 |
+
+    Chart type is determined from the nearest preceding heading:
+    "Final Action Dates" → FAD, "Dates for Filing" → DF.
     """
     records, issues = [], []
     dropped = set()
+    chart = None
     lines = text.split("\n")
-    chart = None       # 'FAD' or 'DF'
-    pending_cat = None  # category label seen on a line without dates
 
     for line in lines:
         stripped = line.strip()
@@ -117,31 +115,36 @@ def parse(text, month):
         if "department" in low:
             continue
 
-        # A data row has exactly 5 date values.
-        matches = list(DATE_RE.finditer(stripped))
-        if len(matches) == 5 and chart:
-            cat_text = stripped[:matches[0].start()].strip()
-            cat = category(cat_text)
-            if cat is None and pending_cat:
-                cat = pending_cat
-            if cat:
-                pending_cat = None
-                for i, m in enumerate(matches):
-                    d = date(m.group(0))
-                    if d:
-                        records.append(dict(m=month, type=chart, cat=cat,
-                                            area=AREAS[i], date=d))
-            else:
-                if cat_text:
-                    dropped.add(cat_text)
-        elif len(matches) == 0:
-            # No dates on this line: might be a category label on its own
-            # line, waiting for the data row to follow.
-            cat = category(stripped)
-            if cat:
-                pending_cat = cat
-        # Lines with 1-4 date matches are skipped (page headers, partial
-        # rows, column headers with date-like text, etc.)
+        # Parse markdown table rows (must start and end with |).
+        if stripped.startswith("|") and stripped.endswith("|"):
+            cells = [c.strip() for c in stripped.split("|")[1:-1]]
+            # Skip separator rows (--- cells).
+            if all(re.match(r'^[-:]+$', c) for c in cells if c):
+                continue
+            # Skip header rows (contain "chargeability" or "family-sponsored"
+            # or "employment-based" in the category column).
+            if cells and ("chargeability" in cells[0].lower() or
+                          "family-sponsored" in cells[0].lower() or
+                          "employment-based" in cells[0].lower()):
+                continue
+            if cells and not cells[0]:
+                continue
+            if not chart:
+                continue
+            # A data row should have a category in the first cell and
+            # exactly 5 date values in the remaining cells.
+            cat = category(cells[0]) if cells[0] else None
+            date_cells = cells[1:] if cells[0] else cells
+            if len(date_cells) == 5 and all(DATE_RE.fullmatch(c) for c in date_cells):
+                if cat:
+                    for i, c in enumerate(date_cells):
+                        d = date(c)
+                        if d:
+                            records.append(dict(m=month, type=chart, cat=cat,
+                                                area=AREAS[i], date=d))
+                else:
+                    if cells[0]:
+                        dropped.add(cells[0])
 
     for label in sorted(dropped):
         issues.append(f"{month}: unrecognised category label skipped: {label!r}")
@@ -165,7 +168,7 @@ def fetch_url(url_, cookie_jar, attempts=3, base=2.0):
     """Fetch a URL with urllib, returning (status_code, text) or raising.
 
     Uses urllib from the standard library — no third-party packages
-    needed.  The URL is typically a r.jina.ai reader URL, which fetches
+    needed.  The URL is typically a cors.tools proxy URL, which fetches
     the target page from its own servers (bypassing Cloudflare WAFs).
     """
     req = urllib.request.Request(url_, headers=HEADERS)
@@ -221,7 +224,7 @@ def main():
     for y, m, key, is_current in targets:
         fetched.add(key)
         try:
-            status, body = fetch_url(reader_url(pdf_url(y, m)), COOKIE_JAR)
+            status, body = fetch_url(proxy_url(pdf_url(y, m)), None)
             if status == 404:
                 continue  # Future month not yet posted
             if status >= 400:

@@ -1,72 +1,66 @@
-"""Unit tests for fetch_bulletins: PDF-text parsing and URL building."""
+"""Unit tests for fetch_bulletins: proxy URL building and markdown parsing."""
 import json, os, tempfile, unittest
 from unittest import mock
 
 import fetch_bulletins as fb
 
 
-# --- Sample PDF text (as returned by r.jina.ai reader) ---
+# --- Sample markdown text (as returned by cors.tools proxy) ---
 
-FAD_FAMILY = """U.S. DEPARTMENT of STATE
-December 2026
-A. Final Action Dates for Family-Sponsored Preference Class
+FAD_FAMILY = """# Visa Bulletin
 
-Family-Sponsored
-All Chargeability Areas Except Those Listed
-CHINA-mainland born
-INDIA  MEXICO  PHILIPPINES
+## A. Final Action Dates for Family-Sponsored Preference Class
 
-F1  22JAN21  22JAN21  22JAN21  22SEP08  01NOV13
-F2A  22NOV26  22NOV26  22NOV26  22MAY26  22NOV26
-F2B  22AUG20  22AUG20  22AUG20  15MAY10  01OCT13
-F3  22OCT15  22OCT15  22OCT15  15JUL02  01AUG06
-F4  22OCT12  22OCT12  15FEB07  22APR01  15MAY09
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 22JAN21 | 22JAN21 | 22JAN21 | 22SEP08 | 01NOV13 |
+| F2A | 22NOV26 | 22NOV26 | 22NOV26 | 22MAY26 | 22NOV26 |
+| F2B | 22AUG20 | 22AUG20 | 22AUG20 | 15MAY10 | 01OCT13 |
+| F3 | 22OCT15 | 22OCT15 | 22OCT15 | 15JUL02 | 01AUG06 |
+| F4 | 22OCT12 | 22OCT12 | 15FEB07 | 22APR01 | 15MAY09 |
 """
 
-DF_FAMILY = """U.S. DEPARTMENT of STATE
-December 2026
-B. Dates for Filing Family-Sponsored Visa Applications
+DF_FAMILY = """# Visa Bulletin
 
-Family-Sponsored
-All Chargeability Areas Except Those Listed
-CHINA-mainland born
-INDIA  MEXICO  PHILIPPINES
+## B. Dates for Filing Family-Sponsored Visa Applications
 
-F1  01FEB21  01FEB21  01FEB21  01DEC08  22APR15
-F2A  C  C  C  C  C
-F2B  01SEP20  01SEP20  01SEP20  22MAR11  01OCT14
-F3  01NOV15  01NOV15  01NOV15  01DEC02  22OCT06
-F4  01NOV12  01NOV12  15AUG07  30APR01  15NOV09
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 01FEB21 | 01FEB21 | 01FEB21 | 01DEC08 | 22APR15 |
+| F2A | C | C | C | C | C |
+| F2B | 01SEP20 | 01SEP20 | 01SEP20 | 22MAR11 | 01OCT14 |
+| F3 | 01NOV15 | 01NOV15 | 01NOV15 | 01DEC02 | 22OCT06 |
+| F4 | 01NOV12 | 01NOV12 | 15AUG07 | 30APR01 | 15NOV09 |
 """
 
-FAD_EMPLOYMENT = """U.S. DEPARTMENT of STATE
-December 2026
-A. Final Action Dates for Employment-Based Preference Cases
+FAD_EMPLOYMENT = """# Visa Bulletin
 
-Employment-Based
-All Chargeability Areas Except Those Listed
-CHINA-mainland born
-INDIA  MEXICO  PHILIPPINES
+## A. Final Action Dates for Employment-Based Preference Cases
 
-1st  C  01AUG23  01FEB23  C  C
-2nd  01APR25  01OCT21  01NOV13  01APR25  01APR25
-3rd  15JUN24  22JAN22  22JAN14  15JUN24  15AUG23
-Other Workers  01JUN22  01OCT19  22JAN14  01JUN22  01JAN22
-4th/Religious Workers  15DEC22  15DEC22  15DEC22  15DEC22  15DEC22
-5th Unreserved  C  01JAN17  01DEC23  C  C
+| Employment-Based | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| 1st | C | 01AUG23 | 01FEB23 | C | C |
+| 2nd | 01APR25 | 01OCT21 | 01NOV13 | 01APR25 | 01APR25 |
+| 3rd | 15JUN24 | 22JAN22 | 22JAN14 | 15JUN24 | 15AUG23 |
+| Other Workers | 01JUN22 | 01OCT19 | 22JAN14 | 01JUN22 | 01JAN22 |
+| 4th/Religious Workers | 15DEC22 | 15DEC22 | 15DEC22 | 15DEC22 | 15DEC22 |
+| 5th Unreserved | C | 01JAN17 | 01DEC23 | C | C |
 """
 
 
-class TestPdfUrl(unittest.TestCase):
+class TestProxyUrl(unittest.TestCase):
     def test_pdf_url_format(self):
         u = fb.pdf_url(2026, 12)
         self.assertEqual(u, "https://travel.state.gov/content/dam/visas/Bulletins"
                            "/visabulletin_December2026_vF.pdf")
 
-    def test_reader_url_prefix(self):
-        u = fb.reader_url("https://example.com/page.html")
-        self.assertTrue(u.startswith(fb.READER))
-        self.assertTrue(u.endswith("https://example.com/page.html"))
+    def test_proxy_url_encodes_target(self):
+        target = "https://travel.state.gov/content/dam/visas/Bulletins/visabulletin_December2026_vF.pdf"
+        u = fb.proxy_url(target)
+        self.assertTrue(u.startswith(fb.PROXY_BASE))
+        # The target URL should be URL-encoded (slashes become %2F).
+        self.assertNotIn("travel.state.gov" in u and "://" in u.split("url=")[1],
+                         [True])  # encoded, no raw :// after url=
 
 
 class TestDate(unittest.TestCase):
@@ -93,7 +87,6 @@ class TestDate(unittest.TestCase):
         self.assertIsNone(fb.date(""))
 
     def test_century_pivot(self):
-        # 99 -> 1999, 21 -> 2021
         self.assertEqual(fb.date("01JAN99"), "1999-01-01")
         self.assertEqual(fb.date("01JAN21"), "2021-01-01")
 
@@ -173,14 +166,12 @@ class TestParse(unittest.TestCase):
         self.assertTrue(fb.has_both_charts(rec))
 
     def test_unknown_category_reported(self):
-        text = """A. Final Action Dates for Family-Sponsored Preference Class
-Family-Sponsored
-All Chargeability Areas Except Those Listed
-CHINA-mainland born
-INDIA  MEXICO  PHILIPPINES
+        text = """## A. Final Action Dates for Family-Sponsored Preference Class
 
-F1  22JAN21  22JAN21  22JAN21  22SEP08  01NOV13
-WEIRD  22JAN21  22JAN21  22JAN21  22SEP08  01NOV13
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 22JAN21 | 22JAN21 | 22JAN21 | 22SEP08 | 01NOV13 |
+| WEIRD | 22JAN21 | 22JAN21 | 22JAN21 | 22SEP08 | 01NOV13 |
 """
         rec, issues = fb.parse(text, "2026-12")
         self.assertEqual(len(rec), 5)  # only F1

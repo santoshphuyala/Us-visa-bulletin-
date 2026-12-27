@@ -8,10 +8,9 @@ month appears.
 ## Layout
 
 - `fetch_bulletins.py` — the scraper. Fetches the bulletin PDF from
-  `travel.state.gov` via the `r.jina.ai` reader proxy (which bypasses the
+  `travel.state.gov` via the `cors.tools` proxy (which bypasses the
   Cloudflare WAF that blocks direct access from CI runners), parses the
-  Family- and Employment-based tables, and merges the results into
-  `bulletins.json`.
+  Markdown table output, and merges the results into `bulletins.json`.
 - `requirements.txt` — no third-party Python packages are required; the script
   uses only the standard library and the pre-installed `curl` binary.
 - `tests/` — unit tests for the parsing, date/category/chart logic, and the
@@ -71,9 +70,9 @@ python -m unittest discover -s tests
 
 - The script targets the current month plus the next two months to check for
   upcoming bulletins. Historical months are not backfilled.
-- The bulletin PDF is fetched through `r.jina.ai` because `travel.state.gov`
+- The bulletin PDF is fetched through `cors.tools` because `travel.state.gov`
   serves its HTML pages behind a Cloudflare WAF that blocks all direct
   requests from CI runners. The PDF files are not WAF-protected, and the
-  reader proxy retrieves them successfully.
+  proxy retrieves them successfully, returning clean Markdown tables.
 - Requests are throttled (a short sleep between fetches) to be polite to the
   reader proxy, and transient network errors are retried with backoff.
