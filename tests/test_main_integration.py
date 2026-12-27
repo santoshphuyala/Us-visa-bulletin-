@@ -1,4 +1,4 @@
-"""Integration test for main() using a fake session and temp working directory.
+"""Integration test for main() using a fake fetch_url and temp working dir.
 
 Uses early-2015 dates so main() only iterates over a couple of months instead
 of the full 2015->present history. Note: the loop runs up to `last = year*12+
@@ -23,22 +23,11 @@ PAGE_BOTH = """<html><body>
 <tr><td>F1</td><td>01Mar24</td></tr></table></div>
 </body></html>"""
 
-
-class _Resp:
-    def __init__(self, status, text):
-        self.status_code = status
-        self.text = text
-
-    def raise_for_status(self):
-        pass
-
-
-class _FakeSession:
-    def __init__(self):
-        self.headers = {}
-
-    def get(self, url, timeout=40):
-        return _Resp(200, PAGE_BOTH)
+PARTIAL_PAGE = """<html><body>
+<div><h3>FAMILY-BASED VISAS - Final Action Dates</h3>
+<table><tr><th>Family-Based Visas</th><th>All Charge</th></tr>
+<tr><td>F1</td><td>01Jan24</td></tr></table></div>
+</body></html>"""
 
 
 class MainIntegrationTest(unittest.TestCase):
@@ -46,7 +35,7 @@ class MainIntegrationTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self._old_cwd = os.getcwd()
         os.chdir(self._tmp.name)
-        self._sess = _FakeSession()
+        self._page = PAGE_BOTH
 
     def tearDown(self):
         os.chdir(self._old_cwd)
@@ -56,8 +45,18 @@ class MainIntegrationTest(unittest.TestCase):
         with open(fb.OUT, "w") as f:
             json.dump({"records": records, "meta": meta or {}}, f)
 
-    def _run(self, today):
-        with mock.patch.object(fb.requests, "Session", return_value=self._sess), \
+    def _fake_fetch(self, page=None):
+        """Return a fetch_url replacement that always serves *page*."""
+        page = page or self._page
+
+        def _fetch(url_, cookie_jar, **kw):
+            return 200, page
+
+        return _fetch
+
+    def _run(self, today, fetch_fn=None):
+        fetch_fn = fetch_fn or self._fake_fetch()
+        with mock.patch.object(fb, "fetch_url", side_effect=fetch_fn), \
                 mock.patch.object(fb.dt, "date") as d, \
                 mock.patch.object(fb.time, "sleep"):
             d.today.return_value = today
@@ -105,27 +104,12 @@ class MainIntegrationTest(unittest.TestCase):
             self.assertEqual(f.read(), "2015-03")
 
     def test_partial_month_not_marked_complete(self):
-        partial_page = """<html><body>
-        <div><h3>FAMILY-BASED VISAS - Final Action Dates</h3>
-        <table><tr><th>Family-Based Visas</th><th>All Charge</th></tr>
-        <tr><td>F1</td><td>01Jan24</td></tr></table></div>
-        </body></html>"""
-
-        class PartialSession(_FakeSession):
-            def get(self, url, timeout=40):
-                return _Resp(200, partial_page)
-
         self._write_initial([])
-        sess = PartialSession()
         # today = mid-Jan 2015 -> fetches 2015-01 and 2015-02.
         # Create the date BEFORE patching: fb.dt is the datetime module, so
         # patching fb.dt.date replaces datetime.date globally.
         today = dt.date(2015, 1, 15)
-        with mock.patch.object(fb.requests, "Session", return_value=sess), \
-                mock.patch.object(fb.dt, "date") as d, \
-                mock.patch.object(fb.time, "sleep"):
-            d.today.return_value = today
-            fb.main()
+        self._run(today, fetch_fn=self._fake_fetch(PARTIAL_PAGE))
 
         with open(fb.OUT) as f:
             data = json.load(f)

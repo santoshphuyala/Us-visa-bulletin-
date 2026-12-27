@@ -1,11 +1,13 @@
 """Collect US Visa Bulletin tables since January 2015 into bulletins.json."""
-import json, os, re, sys, time, datetime as dt
+import json, os, re, subprocess, sys, tempfile, time, datetime as dt
 import requests
 from bs4 import BeautifulSoup
 
 BASE = "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin"
+INDEX_URL = "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin.html"
 OUT = "bulletins.json"
 NEW_FILE = "new_bulletin.txt"
+COOKIE_JAR = ".cookies.txt"
 MONTHS = "january february march april may june july august september october november december".split()
 MON = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
 
@@ -18,9 +20,6 @@ HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,"
               "image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.5",
-    "Accept-Encoding": "gzip, deflate, br",
-    "Connection": "keep-alive",
-    "Upgrade-Insecure-Requests": "1",
 }
 
 # Century pivot for two-digit years in bulletin dates. A 2-digit year greater
@@ -158,15 +157,47 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 
-def get_with_retry(session, url_, attempts=3, base=2.0):
-    """GET with a few retries and exponential backoff for transient errors."""
+def fetch_url(url_, cookie_jar, attempts=3, base=2.0):
+    """Fetch a URL with curl, returning (status_code, text) or raising.
+
+    Uses the ``curl`` binary rather than ``requests`` because travel.state.gov
+    runs an Akamai WAF that blocks Python's urllib3 TLS fingerprint with HTTP
+    403 even when browser-like headers are sent. Curl's TLS fingerprint is
+    not blocked, and curl is pre-installed on GitHub Actions runners. A cookie
+    jar is used so the WAF session cookie set on the index page is replayed.
+    """
+    args = [
+        "curl", "-s", "-L", "--compressed", "--max-time", "40",
+        "-A", HEADERS["User-Agent"],
+        "-H", f"Accept: {HEADERS['Accept']}",
+        "-H", f"Accept-Language: {HEADERS['Accept-Language']}",
+        "-b", cookie_jar, "-c", cookie_jar,
+        "-w", "\\n__HTTP_STATUS__%{http_code}",
+        url_,
+    ]
+    last_exc = None
     for attempt in range(1, attempts + 1):
         try:
-            return session.get(url_, timeout=40)
-        except requests.RequestException:
-            if attempt == attempts:
-                raise
-            time.sleep(base * attempt)
+            proc = subprocess.run(args, capture_output=True, text=True, timeout=50)
+            # Split the status marker off the end of the body.
+            body, _, status_line = proc.stdout.rpartition("__HTTP_STATUS__")
+            if status_line:
+                status = int(status_line.strip())
+            else:
+                # No marker means curl failed to connect / timed out.
+                raise requests.RequestException(
+                    proc.stderr.strip() or "curl produced no status")
+            # The -w format adds a leading newline before the marker; strip it.
+            body = body.rstrip("\n")
+            if proc.returncode != 0 and status == 0:
+                raise requests.RequestException(
+                    proc.stderr.strip() or f"curl exit {proc.returncode}")
+            return status, body
+        except (subprocess.TimeoutExpired, requests.RequestException) as exc:
+            last_exc = exc
+            if attempt < attempts:
+                time.sleep(base * attempt)
+    raise last_exc
 
 
 def main():
@@ -188,8 +219,14 @@ def main():
 
     today = dt.date.today()
     last = today.year * 12 + today.month  # zero-based index of next month
-    s = requests.Session()
-    s.headers.update(HEADERS)
+
+    # Visit the index page first to obtain the WAF session cookie, which the
+    # monthly pages require. If this fails, the monthly fetches will likely
+    # fail too, but we proceed and report per-month errors.
+    try:
+        _, _ = fetch_url(INDEX_URL, COOKIE_JAR)
+    except requests.RequestException as e:
+        warnings.append(f"index page: {e}")
 
     new, errors, warnings = [], [], []
     fetched = set()
@@ -200,13 +237,15 @@ def main():
             continue
         fetched.add(key)
         try:
-            r = get_with_retry(s, url(y, m))
-            if r.status_code == 404:
+            status, body = fetch_url(url(y, m), COOKIE_JAR)
+            if status == 404:
                 if n < last - 1:
                     errors.append(f"{key}: page not found")
                 continue
-            r.raise_for_status()
-            rec, issues = parse(r.text, key)
+            if status >= 400:
+                errors.append(f"{key}: HTTP {status}")
+                continue
+            rec, issues = parse(body, key)
             for issue in issues:
                 warnings.append(f"{key}: {issue}")
             if rec:

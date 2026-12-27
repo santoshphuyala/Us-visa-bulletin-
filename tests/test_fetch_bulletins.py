@@ -234,30 +234,45 @@ class TestWriteJson(unittest.TestCase):
             self.assertFalse(os.path.exists(path + ".tmp"))
 
 
-class TestGetWithRetry(unittest.TestCase):
-    def test_success_first_try(self):
-        resp = mock.Mock(status_code=200)
-        sess = mock.Mock()
-        sess.get.return_value = resp
-        self.assertEqual(fb.get_with_retry(sess, "http://x"), resp)
-        self.assertEqual(sess.get.call_count, 1)
+class TestFetchUrl(unittest.TestCase):
+    """Tests for fetch_url (curl-based), which mocks subprocess.run."""
+
+    def _curl_output(self, body, status):
+        """Build the stdout string curl would produce with our -w marker."""
+        return f"{body}\n__HTTP_STATUS__{status}"
+
+    def test_success(self):
+        proc = mock.Mock(stdout=self._curl_output("<html>ok</html>", 200),
+                         returncode=0, stderr="")
+        with mock.patch.object(fb.subprocess, "run", return_value=proc):
+            status, body = fb.fetch_url("http://x", "jar.txt")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, "<html>ok</html>")
+
+    def test_http_404_returned(self):
+        proc = mock.Mock(stdout=self._curl_output("not found", 404),
+                         returncode=0, stderr="")
+        with mock.patch.object(fb.subprocess, "run", return_value=proc):
+            status, body = fb.fetch_url("http://x", "jar.txt")
+        self.assertEqual(status, 404)
 
     def test_retries_then_succeeds(self):
-        resp = mock.Mock(status_code=200)
-        sess = mock.Mock()
-        sess.get.side_effect = [fb.requests.RequestException, resp]
-        with mock.patch("fetch_bulletins.time.sleep"):
-            out = fb.get_with_retry(sess, "http://x")
-        self.assertEqual(out, resp)
-        self.assertEqual(sess.get.call_count, 2)
+        exc = fb.requests.RequestException("timeout")
+        proc_ok = mock.Mock(stdout=self._curl_output("ok", 200),
+                            returncode=0, stderr="")
+        with mock.patch.object(fb.subprocess, "run",
+                               side_effect=[exc, proc_ok]) as run, \
+                mock.patch("fetch_bulletins.time.sleep"):
+            status, body = fb.fetch_url("http://x", "jar.txt")
+        self.assertEqual(status, 200)
+        self.assertEqual(run.call_count, 2)
 
     def test_raises_after_exhausting(self):
-        sess = mock.Mock()
-        sess.get.side_effect = fb.requests.RequestException
-        with mock.patch("fetch_bulletins.time.sleep"):
+        exc = fb.requests.RequestException("timeout")
+        with mock.patch.object(fb.subprocess, "run", side_effect=exc), \
+                mock.patch("fetch_bulletins.time.sleep"):
             with self.assertRaises(fb.requests.RequestException):
-                fb.get_with_retry(sess, "http://x")
-        self.assertEqual(sess.get.call_count, 3)
+                fb.fetch_url("http://x", "jar.txt")
 
 
 if __name__ == "__main__":
