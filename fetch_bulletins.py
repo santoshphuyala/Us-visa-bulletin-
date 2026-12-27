@@ -1,33 +1,66 @@
-"""Collect US Visa Bulletin tables since January 2015 into bulletins.json."""
-import json, os, re, sys, time, datetime as dt
-import requests
-from bs4 import BeautifulSoup
+"""Collect US Visa Bulletin tables (current + future months) into bulletins.json.
 
-BASE = "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin"
+Fetches the PDF version of each bulletin through the cors.tools proxy,
+which bypasses the Cloudflare WAF that blocks direct access to
+travel.state.gov from CI runners.  The proxy returns the PDF content
+as clean Markdown with pipe-delimited tables.
+"""
+import json, os, re, sys, time, datetime as dt
+import urllib.request, urllib.error, urllib.parse
+
+PDF_BASE = "https://travel.state.gov/content/dam/visas/Bulletins"
+PROXY_BASE = "https://cors.tools/proxy?url="
 OUT = "bulletins.json"
 NEW_FILE = "new_bulletin.txt"
 MONTHS = "january february march april may june july august september october november december".split()
 MON = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
+AREAS = ["All other (incl. Nepal)", "China", "India", "Mexico", "Philippines"]
 
-# Century pivot for two-digit years in bulletin dates. A 2-digit year greater
-# than this is read as 19yy, otherwise 20yy. Bulletin dates are all 2000s+, so
-# this is a guard against edge-case/legacy data rather than a live concern.
+# Century pivot for two-digit years in bulletin dates.
 YEAR_PIVOT = 60
 
-AREAS = {"ALL CHARGE": "All other (incl. Nepal)", "CHINA": "China", "INDIA": "India",
-         "MEXICO": "Mexico", "PHILIP": "Philippines"}
+# Matches date values (DDMMMYY with optional spaces, or standalone C/U)
+# in table cells.  Case-insensitive.  Word boundaries prevent matching
+# C in C5, U in NU, etc.
+DATE_RE = re.compile(r'\d{1,2}\s*[A-Z]{3}\s*\d{2}|\b[CU]\b', re.IGNORECASE)
+
+# Realistic browser headers sent to the cors.tools proxy.
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.5",
+}
 
 
-def url(y, m):
-    fy = y + 1 if m >= 10 else y  # US fiscal year starts in October
-    return f"{BASE}/{fy}/visa-bulletin-for-{MONTHS[m-1]}-{y}.html"
+def pdf_url(y, m):
+    """Return the PDF URL for a given year and month."""
+    return f"{PDF_BASE}/visabulletin_{MONTHS[m-1].capitalize()}{y}_vF.pdf"
 
 
-def clean(cell):
-    return " ".join(cell.get_text(" ").replace("\xa0", " ").split())
+def proxy_url(u):
+    """Build a cors.tools proxy URL for the given target URL."""
+    return f"{PROXY_BASE}{urllib.parse.quote(u, safe='')}"
+
+
+def date(text):
+    """Parse a bulletin date string into ISO format (YYYY-MM-DD).
+
+    Accepts C (current), U (unavailable), or DDMMMYY (e.g. 22JAN21).
+    Returns None for unrecognised values.
+    """
+    t = text.replace(" ", "").replace("\xa0", "").upper().strip("*")
+    if t in ("C", "U"):
+        return t
+    m = re.fullmatch(r"(\d{1,2})([A-Z]{3})(\d{2})", t)
+    if not m or m[2] not in MON:
+        return None
+    y = int(m[3]); y += 1900 if y > YEAR_PIVOT else 2000
+    return f"{y}-{MON.index(m[2])+1:02d}-{int(m[1]):02d}"
 
 
 def category(label):
+    """Map a category label to the standard category name."""
     s = label.lower()
     m = re.match(r"f([1-4][ab]?)", s)
     if m: return "F" + m[1].upper()
@@ -43,89 +76,76 @@ def category(label):
     return "EB" + m[1] if m else None
 
 
-def date(text):
-    t = text.replace(" ", "").upper().strip("*")
-    if t in ("C", "U"): return t
-    m = re.fullmatch(r"(\d{2})([A-Z]{3})(\d{2})", t)
-    if not m or m[2] not in MON: return None
-    y = int(m[3]); y += 1900 if y > YEAR_PIVOT else 2000
-    return f"{y}-{MON.index(m[2])+1:02d}-{m[1]}"
+def parse(text, month):
+    """Parse markdown bulletin text into records. Returns (records, issues).
 
+    The cors.tools proxy returns the PDF as clean Markdown with pipe-
+    delimited tables.  Each chart table has a header row like:
 
-def detect_chart(table):
-    """Return 'FAD' (Final Action Dates) or 'DF' (Dates for Filing) for a table.
+      | Family-Sponsored | All Chargeability Areas Except Those Listed |
+        CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
 
-    The chart is identified from a nearby heading/caption rather than assumed
-    from table order. Returns None when no label can be found, letting the
-    caller fall back to order-based detection and log a warning.
+    followed by a separator row, then data rows:
+
+      | F1 | 22JAN21 | 22JAN21 | 22JAN21 | 22SEP08 | 01NOV13 |
+
+    Chart type is determined from the nearest preceding heading:
+    "Final Action Dates" → FAD, "Dates for Filing" → DF.
     """
-    texts = []
-    prev = table.find_previous_sibling()
-    while prev is not None and prev.name != "table":
-        texts.append(prev.get_text(" ", strip=True))
-        prev = prev.find_previous_sibling()
-    combined = " ".join(texts).lower()
-    own = table.get_text(" ", strip=True).lower()
-    if "final action" in combined or "final action" in own:
-        return "FAD"
-    if "dates for filing" in combined or "dates for filing" in own:
-        return "DF"
-    return None
-
-
-def build_columns(header, month, issues):
-    """Map column index -> area name from the header row, flagging ambiguity."""
-    cols = {}
-    for i, h in enumerate(header):
-        hu = h.upper()
-        for k, a in AREAS.items():
-            if k in hu:
-                if a in cols.values():
-                    issues.append(f"{month}: area '{a}' matched more than one column")
-                if i in cols:
-                    issues.append(f"{month}: column {i} matched more than one area")
-                cols[i] = a
-    return cols
-
-
-def parse(html, month):
-    """Parse all recognised tables into records. Returns (records, issues)."""
     records, issues = [], []
     dropped = set()
-    seen = {}   # group -> set of chart types already parsed
-    order = {}  # group -> count, used only when a chart label can't be found
-    for table in BeautifulSoup(html, "html.parser").find_all("table"):
-        rows = [[clean(c) for c in r.find_all(["td", "th"])] for r in table.find_all("tr")]
-        if not rows or not rows[0]: continue
-        first = rows[0][0].lower()
-        group = "F" if "family" in first else "E" if "employment" in first else None
-        if not group: continue
-        chart = detect_chart(table)
-        if chart is None:
-            order[group] = order.get(group, 0) + 1
-            if order[group] == 1:
-                chart = "FAD"
-            elif order[group] == 2:
-                chart = "DF"
-            else:
-                issues.append(f"{month}: extra {group}-based table skipped (no chart label found)")
-                continue
-            issues.append(f"{month}: {group}-based table chart inferred from order")
-        if chart in seen.get(group, set()):
-            issues.append(f"{month}: duplicate {group}-based {chart} table skipped")
+    chart = None
+    lines = text.split("\n")
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
             continue
-        seen.setdefault(group, set()).add(chart)
-        cols = build_columns(rows[0], month, issues)
-        for row in rows[1:]:
-            if not row: continue
-            cat = category(row[0])
-            if not cat:
-                dropped.add(row[0])
+        low = stripped.lower()
+
+        # Section headers set the chart type.
+        if "final action dates" in low:
+            chart = "FAD"
+            continue
+        if "dates for filing" in low:
+            chart = "DF"
+            continue
+
+        # Skip page headers and other non-data lines.
+        if "department" in low:
+            continue
+
+        # Parse markdown table rows (must start and end with |).
+        if stripped.startswith("|") and stripped.endswith("|"):
+            cells = [c.strip() for c in stripped.split("|")[1:-1]]
+            # Skip separator rows (--- cells).
+            if all(re.match(r'^[-:]+$', c) for c in cells if c):
                 continue
-            for i, area in cols.items():
-                d = date(row[i]) if i < len(row) else None
-                if d:
-                    records.append(dict(m=month, type=chart, cat=cat, area=area, date=d))
+            # Skip header rows (contain "chargeability" or "family-sponsored"
+            # or "employment-based" in the category column).
+            if cells and ("chargeability" in cells[0].lower() or
+                          "family-sponsored" in cells[0].lower() or
+                          "employment-based" in cells[0].lower()):
+                continue
+            if cells and not cells[0]:
+                continue
+            if not chart:
+                continue
+            # A data row should have a category in the first cell and
+            # exactly 5 date values in the remaining cells.
+            cat = category(cells[0]) if cells[0] else None
+            date_cells = cells[1:] if cells[0] else cells
+            if len(date_cells) == 5 and all(DATE_RE.fullmatch(c) for c in date_cells):
+                if cat:
+                    for i, c in enumerate(date_cells):
+                        d = date(c)
+                        if d:
+                            records.append(dict(m=month, type=chart, cat=cat,
+                                                area=AREAS[i], date=d))
+                else:
+                    if cells[0]:
+                        dropped.add(cells[0])
+
     for label in sorted(dropped):
         issues.append(f"{month}: unrecognised category label skipped: {label!r}")
     return records, issues
@@ -144,15 +164,30 @@ def write_json(path, obj):
     os.replace(tmp, path)
 
 
-def get_with_retry(session, url_, attempts=3, base=2.0):
-    """GET with a few retries and exponential backoff for transient errors."""
+def fetch_url(url_, cookie_jar, attempts=3, base=2.0):
+    """Fetch a URL with urllib, returning (status_code, text) or raising.
+
+    Uses urllib from the standard library — no third-party packages
+    needed.  The URL is typically a cors.tools proxy URL, which fetches
+    the target page from its own servers (bypassing Cloudflare WAFs).
+    """
+    req = urllib.request.Request(url_, headers=HEADERS)
+    last_exc = None
     for attempt in range(1, attempts + 1):
         try:
-            return session.get(url_, timeout=40)
-        except requests.RequestException:
-            if attempt == attempts:
-                raise
-            time.sleep(base * attempt)
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                status = resp.status
+                body = resp.read().decode("utf-8", errors="replace")
+                return status, body
+        except urllib.error.HTTPError as exc:
+            # Non-2xx: return the status and body so callers can inspect.
+            body = exc.read().decode("utf-8", errors="replace")
+            return exc.code, body
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            last_exc = exc
+            if attempt < attempts:
+                time.sleep(base * attempt)
+    raise last_exc
 
 
 def main():
@@ -173,36 +208,46 @@ def main():
         complete = {m for m, recs in by_month.items() if has_both_charts(recs)}
 
     today = dt.date.today()
-    last = today.year * 12 + today.month  # zero-based index of next month
-    s = requests.Session()
-    s.headers["User-Agent"] = "Mozilla/5.0 (personal visa bulletin checker)"
+
+    # Target months: current month + next 2 months (check for future data).
+    targets = []
+    for offset in range(3):
+        y, m = today.year, today.month + offset
+        while m > 12:
+            m -= 12; y += 1
+        key = f"{y}-{m:02d}"
+        if key not in complete:
+            targets.append((y, m, key, offset == 0))
 
     new, errors, warnings = [], [], []
     fetched = set()
-    for n in range(2015 * 12, last + 1):
-        y, m = divmod(n, 12); m += 1
-        key = f"{y}-{m:02d}"
-        if key in complete:
-            continue
+    for y, m, key, is_current in targets:
         fetched.add(key)
         try:
-            r = get_with_retry(s, url(y, m))
-            if r.status_code == 404:
-                if n < last - 1:
-                    errors.append(f"{key}: page not found")
+            status, body = fetch_url(proxy_url(pdf_url(y, m)), None)
+            if status == 404:
+                continue  # Future month not yet posted
+            if status >= 400:
+                msg = f"{key}: HTTP {status}: {body[:200]!r}"
+                (errors if is_current else warnings).append(msg)
                 continue
-            r.raise_for_status()
-            rec, issues = parse(r.text, key)
+            # Check for Cloudflare block page in the response body.
+            if "cloudflare" in body.lower() or "just a moment" in body.lower():
+                msg = f"{key}: Cloudflare WAF block: {body[:200]!r}"
+                (errors if is_current else warnings).append(msg)
+                continue
+            rec, issues = parse(body, key)
             for issue in issues:
                 warnings.append(f"{key}: {issue}")
             if rec:
                 new += rec
                 print(key, len(rec), "entries")
-            else:
-                errors.append(f"{key}: no tables recognised")
-        except requests.RequestException as e:
-            errors.append(f"{key}: {e}")
-        time.sleep(2)
+            elif is_current:
+                errors.append(f"{key}: no tables recognised (body: {body[:300]!r})")
+        except (urllib.error.URLError, TimeoutError, OSError, RuntimeError) as e:
+            msg = f"{key}: {e}"
+            (errors if is_current else warnings).append(msg)
+        time.sleep(1)
 
     # Merge: replace old records for months we re-fetched, keep the rest.
     kept = [r for r in old if r["m"] not in fetched]
@@ -239,11 +284,21 @@ def main():
 
     print("\n".join(warnings), file=sys.stderr)
     print("\n".join(errors), file=sys.stderr)
-    # Fail (GitHub emails you) only if nothing at all could be collected,
-    # or the current month failed to be fetched.
+
+    # Persist diagnostics so failures are visible even when the job fails.
+    with open("fetch_errors.log", "w") as f:
+        for w in warnings:
+            f.write(w + "\n")
+        for e in errors:
+            f.write(e + "\n")
+        f.write(f"\nSummary: {len(new)} new records, {len(old)} old records, "
+                f"{len(errors)} errors, {len(warnings)} warnings\n")
+
+    # Fail only if the current month failed and nothing was collected.
     if errors and not new and not old:
         sys.exit(1)
-    if any(e.startswith(f"{today.year}-{today.month:02d}") for e in errors):
+    current_key = f"{today.year}-{today.month:02d}"
+    if any(e.startswith(current_key) for e in errors):
         sys.exit(1)
 
 

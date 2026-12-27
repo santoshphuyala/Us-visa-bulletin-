@@ -1,263 +1,197 @@
-"""Tests for fetch_bulletins.py.
-
-Run with: python -m unittest discover -s tests
-"""
-import json
-import os
-import tempfile
-import unittest
+"""Unit tests for fetch_bulletins: proxy URL building and markdown parsing."""
+import json, os, tempfile, unittest
 from unittest import mock
 
 import fetch_bulletins as fb
 
 
-def make_table(group, chart_label, header, rows):
-    """Build a snippet: a heading naming the chart, then a table."""
-    head = f"<h3>{group} - {chart_label}</h3>"
-    head_cells = "".join(f"<th>{h}</th>" for h in header)
-    body = "".join(
-        "<tr>" + "".join(f"<td>{c}</td>" for c in row) + "</tr>"
-        for row in rows
-    )
-    return f"<div>{head}<table><tr>{head_cells}</tr>{body}</table></div>"
+# --- Sample markdown text (as returned by cors.tools proxy) ---
+
+FAD_FAMILY = """# Visa Bulletin
+
+## A. Final Action Dates for Family-Sponsored Preference Class
+
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 22JAN21 | 22JAN21 | 22JAN21 | 22SEP08 | 01NOV13 |
+| F2A | 22NOV26 | 22NOV26 | 22NOV26 | 22MAY26 | 22NOV26 |
+| F2B | 22AUG20 | 22AUG20 | 22AUG20 | 15MAY10 | 01OCT13 |
+| F3 | 22OCT15 | 22OCT15 | 22OCT15 | 15JUL02 | 01AUG06 |
+| F4 | 22OCT12 | 22OCT12 | 15FEB07 | 22APR01 | 15MAY09 |
+"""
+
+DF_FAMILY = """# Visa Bulletin
+
+## B. Dates for Filing Family-Sponsored Visa Applications
+
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 01FEB21 | 01FEB21 | 01FEB21 | 01DEC08 | 22APR15 |
+| F2A | C | C | C | C | C |
+| F2B | 01SEP20 | 01SEP20 | 01SEP20 | 22MAR11 | 01OCT14 |
+| F3 | 01NOV15 | 01NOV15 | 01NOV15 | 01DEC02 | 22OCT06 |
+| F4 | 01NOV12 | 01NOV12 | 15AUG07 | 30APR01 | 15NOV09 |
+"""
+
+FAD_EMPLOYMENT = """# Visa Bulletin
+
+## A. Final Action Dates for Employment-Based Preference Cases
+
+| Employment-Based | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| 1st | C | 01AUG23 | 01FEB23 | C | C |
+| 2nd | 01APR25 | 01OCT21 | 01NOV13 | 01APR25 | 01APR25 |
+| 3rd | 15JUN24 | 22JAN22 | 22JAN14 | 15JUN24 | 15AUG23 |
+| Other Workers | 01JUN22 | 01OCT19 | 22JAN14 | 01JUN22 | 01JAN22 |
+| 4th/Religious Workers | 15DEC22 | 15DEC22 | 15DEC22 | 15DEC22 | 15DEC22 |
+| 5th Unreserved | C | 01JAN17 | 01DEC23 | C | C |
+"""
 
 
-def make_page():
-    """A page with Family and Employment groups, each with FAD + DF tables."""
-    fam = make_table("FAMILY-BASED VISAS", "Final Action Dates",
-                     ["Family-Based Visas", "All Charge", "China"],
-                     [["F1", "01Jan24", "C"], ["F2A", "U", "01Feb24"]])
-    fam_df = make_table("FAMILY-BASED VISAS", "Dates for Filing",
-                        ["Family-Based Visas", "All Charge", "China"],
-                        [["F1", "01Mar24", "01Mar24"]])
-    emp = make_table("EMPLOYMENT-BASED VISAS", "Final Action Dates",
-                     ["Employment-Based Visas", "All Charge", "India"],
-                     [["1st", "01Apr24", "01Apr24"],
-                      ["Other Workers", "C", "U"]])
-    emp_df = make_table("EMPLOYMENT-BASED VISAS", "Dates for Filing",
-                        ["Employment-Based Visas", "All Charge", "India"],
-                        [["1st", "01May24", "01May24"]])
-    return "<html><body>" + fam + fam_df + emp + emp_df + "</body></html>"
+class TestProxyUrl(unittest.TestCase):
+    def test_pdf_url_format(self):
+        u = fb.pdf_url(2026, 12)
+        self.assertEqual(u, "https://travel.state.gov/content/dam/visas/Bulletins"
+                           "/visabulletin_December2026_vF.pdf")
+
+    def test_proxy_url_encodes_target(self):
+        target = "https://travel.state.gov/content/dam/visas/Bulletins/visabulletin_December2026_vF.pdf"
+        u = fb.proxy_url(target)
+        self.assertTrue(u.startswith(fb.PROXY_BASE))
+        # The target URL should be URL-encoded (slashes become %2F).
+        self.assertNotIn("travel.state.gov" in u and "://" in u.split("url=")[1],
+                         [True])  # encoded, no raw :// after url=
 
 
-class TestUrl(unittest.TestCase):
-    def test_january_uses_same_fiscal_year(self):
-        self.assertIn("/2024/", fb.url(2024, 1))
-        self.assertTrue(fb.url(2024, 1).endswith("visa-bulletin-for-january-2024.html"))
+class TestDate(unittest.TestCase):
+    def test_two_digit_year(self):
+        self.assertEqual(fb.date("22JAN21"), "2021-01-22")
 
-    def test_october_uses_next_fiscal_year(self):
-        # US fiscal year starts in October, so Oct 2024 belongs to FY2025.
-        self.assertIn("/2025/", fb.url(2024, 10))
-        self.assertTrue(fb.url(2024, 10).endswith("visa-bulletin-for-october-2024.html"))
+    def test_one_digit_day(self):
+        self.assertEqual(fb.date("1JUN22"), "2022-06-01")
 
-    def test_december_uses_next_fiscal_year(self):
-        self.assertIn("/2025/", fb.url(2024, 12))
+    def test_current(self):
+        self.assertEqual(fb.date("C"), "C")
 
+    def test_unavailable(self):
+        self.assertEqual(fb.date("U"), "U")
 
-class TestClean(unittest.TestCase):
-    def test_collapses_whitespace_and_nbsp(self):
-        from bs4 import BeautifulSoup
-        cell = BeautifulSoup("<td>a\xa0  b   c</td>", "html.parser").td
-        self.assertEqual(fb.clean(cell), "a b c")
+    def test_with_spaces(self):
+        self.assertEqual(fb.date("01 AUG 23"), "2023-08-01")
+
+    def test_with_star(self):
+        self.assertEqual(fb.date("*22JAN21*"), "2021-01-22")
+
+    def test_invalid(self):
+        self.assertIsNone(fb.date("not a date"))
+        self.assertIsNone(fb.date(""))
+
+    def test_century_pivot(self):
+        self.assertEqual(fb.date("01JAN99"), "1999-01-01")
+        self.assertEqual(fb.date("01JAN21"), "2021-01-01")
 
 
 class TestCategory(unittest.TestCase):
-    def test_family(self):
+    def test_family_categories(self):
         self.assertEqual(fb.category("F1"), "F1")
-        self.assertEqual(fb.category("f2a"), "F2A")
+        self.assertEqual(fb.category("F2A"), "F2A")
+        self.assertEqual(fb.category("F2B"), "F2B")
+        self.assertEqual(fb.category("F3"), "F3")
         self.assertEqual(fb.category("F4"), "F4")
 
-    def test_eb_ordinal(self):
+    def test_employment_categories(self):
         self.assertEqual(fb.category("1st"), "EB1")
         self.assertEqual(fb.category("2nd"), "EB2")
         self.assertEqual(fb.category("3rd"), "EB3")
         self.assertEqual(fb.category("4th"), "EB4")
-
-    def test_eb_special(self):
         self.assertEqual(fb.category("Other Workers"), "EB3 Other Workers")
         self.assertEqual(fb.category("Religious Workers"), "Religious Workers")
-        self.assertEqual(fb.category("Rural"), "EB5 Rural")
-        self.assertEqual(fb.category("High Unemployment"), "EB5 High Unemployment")
-        self.assertEqual(fb.category("Infrastructure"), "EB5 Infrastructure")
-
-    def test_eb5_reserved(self):
-        self.assertIsNone(fb.category("5th Reserved for Regional"))
-        self.assertIsNone(fb.category("5th Targeted Employment Area"))
-
-    def test_eb5_unreserved(self):
         self.assertEqual(fb.category("5th Unreserved"), "EB5 Unreserved")
-        self.assertEqual(fb.category("5th Non-Regional"), "EB5 Unreserved")
 
-    def test_unknown(self):
-        self.assertIsNone(fb.category("something entirely different"))
+    def test_eb5_set_asides(self):
+        self.assertEqual(fb.category("EB5 Rural"), "EB5 Rural")
+        self.assertEqual(fb.category("EB5 High Unemployment"), "EB5 High Unemployment")
+        self.assertEqual(fb.category("EB5 Infrastructure"), "EB5 Infrastructure")
 
-
-class TestDate(unittest.TestCase):
-    def test_standard(self):
-        self.assertEqual(fb.date("01Jan24"), "2024-01-01")
-        self.assertEqual(fb.date("15Dec23"), "2023-12-15")
-
-    def test_current_and_unavailable(self):
-        self.assertEqual(fb.date("C"), "C")
-        self.assertEqual(fb.date("U"), "U")
-
-    def test_star_stripped(self):
-        self.assertEqual(fb.date("*01Jan24*"), "2024-01-01")
-
-    def test_two_digit_year_pivot(self):
-        # 70 -> 1970, 59 -> 2059 (guards the YEAR_PIVOT boundary).
-        self.assertEqual(fb.date("01Jan70"), "1970-01-01")
-        self.assertEqual(fb.date("01Jan59"), "2059-01-01")
-
-    def test_invalid(self):
-        self.assertIsNone(fb.date("not-a-date"))
-        self.assertIsNone(fb.date("01XYZ24"))  # bad month
-        self.assertIsNone(fb.date(""))
-
-
-class TestDetectChart(unittest.TestCase):
-    def test_detects_from_heading(self):
-        from bs4 import BeautifulSoup
-        html = "<div><h3>Employment - Final Action Dates</h3>" \
-               "<table><tr><th>Category</th></tr><tr><td>1st</td></tr></table></div>"
-        t = BeautifulSoup(html, "html.parser").find("table")
-        self.assertEqual(fb.detect_chart(t), "FAD")
-
-    def test_detects_dates_for_filing(self):
-        from bs4 import BeautifulSoup
-        html = "<div><h3>Employment - Dates for Filing</h3>" \
-               "<table><tr><th>Category</th></tr><tr><td>1st</td></tr></table></div>"
-        t = BeautifulSoup(html, "html.parser").find("table")
-        self.assertEqual(fb.detect_chart(t), "DF")
-
-    def test_unknown_returns_none(self):
-        from bs4 import BeautifulSoup
-        html = "<div><p>no label here</p>" \
-               "<table><tr><th>Category</th></tr><tr><td>1st</td></tr></table></div>"
-        t = BeautifulSoup(html, "html.parser").find("table")
-        self.assertIsNone(fb.detect_chart(t))
-
-
-class TestBuildColumns(unittest.TestCase):
-    def test_maps_areas(self):
-        issues = []
-        cols = fb.build_columns(["Category", "All Charge", "China"], "2024-01", issues)
-        self.assertEqual(cols, {1: "All other (incl. Nepal)", 2: "China"})
-        self.assertEqual(issues, [])
-
-    def test_flags_duplicate_area(self):
-        issues = []
-        fb.build_columns(["Category", "All Charge", "ALL CHARGE"], "2024-01", issues)
-        self.assertTrue(any("more than one column" in i for i in issues))
+    def test_unrecognised(self):
+        self.assertIsNone(fb.category("CHINA-mainland born"))
+        self.assertIsNone(fb.category(""))
 
 
 class TestParse(unittest.TestCase):
-    def test_full_page(self):
-        recs, issues = fb.parse(make_page(), "2024-01")
-        by = {(r["type"], r["cat"], r["area"]): r["date"] for r in recs}
-
-        # Family FAD
-        self.assertEqual(by[("FAD", "F1", "All other (incl. Nepal)")], "2024-01-01")
-        self.assertEqual(by[("FAD", "F1", "China")], "C")
-        self.assertEqual(by[("FAD", "F2A", "All other (incl. Nepal)")], "U")
-        # Family DF
-        self.assertEqual(by[("DF", "F1", "All other (incl. Nepal)")], "2024-03-01")
-        # Employment FAD
-        self.assertEqual(by[("FAD", "EB1", "All other (incl. Nepal)")], "2024-04-01")
-        self.assertEqual(by[("FAD", "EB3 Other Workers", "India")], "U")
-        # Employment DF
-        self.assertEqual(by[("DF", "EB1", "India")], "2024-05-01")
+    def test_family_fad(self):
+        rec, issues = fb.parse(FAD_FAMILY, "2026-12")
         self.assertEqual(issues, [])
+        self.assertEqual(len(rec), 25)  # 5 categories x 5 areas
+        types = {r["type"] for r in rec}
+        self.assertEqual(types, {"FAD"})
+        cats = {r["cat"] for r in rec}
+        self.assertEqual(cats, {"F1", "F2A", "F2B", "F3", "F4"})
+        f1 = [r for r in rec if r["cat"] == "F1"]
+        self.assertEqual(f1[0], {"m": "2026-12", "type": "FAD", "cat": "F1",
+                                 "area": "All other (incl. Nepal)",
+                                 "date": "2021-01-22"})
+        self.assertEqual(f1[4], {"m": "2026-12", "type": "FAD", "cat": "F1",
+                                 "area": "Philippines",
+                                 "date": "2013-11-01"})
 
-    def test_chart_detection_prefers_label_not_order(self):
-        # Reverse the table order: DF table first, then FAD. Labels still win.
-        fam_df = make_table("FAMILY-BASED VISAS", "Dates for Filing",
-                            ["Family-Based Visas", "All Charge"],
-                            [["F1", "01Mar24"]])
-        fam_fad = make_table("FAMILY-BASED VISAS", "Final Action Dates",
-                             ["Family-Based Visas", "All Charge"],
-                             [["F1", "01Jan24"]])
-        recs, issues = fb.parse("<html><body>" + fam_df + fam_fad + "</body></html>", "2024-01")
-        self.assertEqual({r["type"] for r in recs}, {"DF", "FAD"})
+    def test_family_df(self):
+        rec, issues = fb.parse(DF_FAMILY, "2026-12")
         self.assertEqual(issues, [])
+        self.assertEqual(len(rec), 25)
+        types = {r["type"] for r in rec}
+        self.assertEqual(types, {"DF"})
+        f2a = [r for r in rec if r["cat"] == "F2A"]
+        self.assertTrue(all(r["date"] == "C" for r in f2a))
 
-    def test_order_fallback_warns(self):
-        # No chart labels -> order-based detection, and a warning is emitted.
-        t1 = "<div><table><tr><th>Family-Based Visas</th><th>All Charge</th></tr>" \
-             "<tr><td>F1</td><td>01Jan24</td></tr></table></div>"
-        t2 = "<div><table><tr><th>Family-Based Visas</th><th>All Charge</th></tr>" \
-             "<tr><td>F1</td><td>01Mar24</td></tr></table></div>"
-        recs, issues = fb.parse("<html><body>" + t1 + t2 + "</body></html>", "2024-01")
-        self.assertEqual({r["type"] for r in recs}, {"FAD", "DF"})
-        self.assertTrue(any("inferred from order" in i for i in issues))
+    def test_employment_fad(self):
+        rec, issues = fb.parse(FAD_EMPLOYMENT, "2026-12")
+        self.assertEqual(issues, [])
+        cats = {r["cat"] for r in rec}
+        self.assertIn("EB1", cats)
+        self.assertIn("EB3 Other Workers", cats)
+        self.assertIn("Religious Workers", cats)
+        self.assertIn("EB5 Unreserved", cats)
+        eb1 = [r for r in rec if r["cat"] == "EB1"]
+        self.assertEqual(len(eb1), 5)
+        self.assertEqual(eb1[0]["date"], "C")
+        self.assertEqual(eb1[1]["date"], "2023-08-01")  # China
+        self.assertEqual(eb1[2]["date"], "2023-02-01")  # India
 
-    def test_duplicate_table_skipped(self):
-        t = make_table("FAMILY-BASED VISAS", "Final Action Dates",
-                       ["Family-Based Visas", "All Charge"], [["F1", "01Jan24"]])
-        recs, issues = fb.parse("<html><body>" + t + t + "</body></html>", "2024-01")
-        self.assertEqual(len(recs), 1)
-        self.assertTrue(any("duplicate" in i for i in issues))
+    def test_employment_and_family_both_charts(self):
+        text = FAD_FAMILY + "\n" + DF_FAMILY
+        rec, issues = fb.parse(text, "2026-12")
+        self.assertEqual(issues, [])
+        self.assertEqual(len(rec), 50)
+        self.assertTrue(fb.has_both_charts(rec))
 
     def test_unknown_category_reported(self):
-        t = make_table("FAMILY-BASED VISAS", "Final Action Dates",
-                       ["Family-Based Visas", "All Charge"],
-                       [["F1", "01Jan24"], ["Mystery Category", "02Jan24"]])
-        recs, issues = fb.parse("<html><body>" + t + "</body></html>", "2024-01")
-        self.assertEqual(len(recs), 1)
-        self.assertTrue(any("Mystery Category" in i for i in issues))
+        text = """## A. Final Action Dates for Family-Sponsored Preference Class
 
-    def test_non_family_employment_table_ignored(self):
-        t = make_table("SOME OTHER TABLE", "Final Action Dates",
-                       ["Category", "All Charge"], [["F1", "01Jan24"]])
-        recs, issues = fb.parse("<html><body>" + t + "</body></html>", "2024-01")
-        self.assertEqual(recs, [])
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 22JAN21 | 22JAN21 | 22JAN21 | 22SEP08 | 01NOV13 |
+| WEIRD | 22JAN21 | 22JAN21 | 22JAN21 | 22SEP08 | 01NOV13 |
+"""
+        rec, issues = fb.parse(text, "2026-12")
+        self.assertEqual(len(rec), 5)  # only F1
+        self.assertEqual(len(issues), 1)
+        self.assertIn("WEIRD", issues[0])
 
-
-class TestHasBothCharts(unittest.TestCase):
-    def test_true(self):
-        recs = [{"type": "FAD"}, {"type": "DF"}]
-        self.assertTrue(fb.has_both_charts(recs))
-
-    def test_false(self):
-        self.assertFalse(fb.has_both_charts([{"type": "FAD"}]))
-        self.assertFalse(fb.has_both_charts([]))
+    def test_no_chart_no_records(self):
+        rec, issues = fb.parse("just some random text\nnothing useful", "2026-12")
+        self.assertEqual(rec, [])
+        self.assertEqual(issues, [])
 
 
 class TestWriteJson(unittest.TestCase):
     def test_atomic_write(self):
-        with tempfile.TemporaryDirectory() as d:
-            path = os.path.join(d, "out.json")
-            fb.write_json(path, {"records": [{"a": 1}]})
-            with open(path) as f:
-                self.assertEqual(json.load(f), {"records": [{"a": 1}]})
-            # No leftover temp file.
-            self.assertFalse(os.path.exists(path + ".tmp"))
-
-
-class TestGetWithRetry(unittest.TestCase):
-    def test_success_first_try(self):
-        resp = mock.Mock(status_code=200)
-        sess = mock.Mock()
-        sess.get.return_value = resp
-        self.assertEqual(fb.get_with_retry(sess, "http://x"), resp)
-        self.assertEqual(sess.get.call_count, 1)
-
-    def test_retries_then_succeeds(self):
-        resp = mock.Mock(status_code=200)
-        sess = mock.Mock()
-        sess.get.side_effect = [fb.requests.RequestException, resp]
-        with mock.patch("fetch_bulletins.time.sleep"):
-            out = fb.get_with_retry(sess, "http://x")
-        self.assertEqual(out, resp)
-        self.assertEqual(sess.get.call_count, 2)
-
-    def test_raises_after_exhausting(self):
-        sess = mock.Mock()
-        sess.get.side_effect = fb.requests.RequestException
-        with mock.patch("fetch_bulletins.time.sleep"):
-            with self.assertRaises(fb.requests.RequestException):
-                fb.get_with_retry(sess, "http://x")
-        self.assertEqual(sess.get.call_count, 3)
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "bulletins.json")
+            fb.write_json(p, {"records": [], "meta": {}})
+            with open(p) as f:
+                self.assertEqual(json.load(f), {"records": [], "meta": {}})
+            self.assertFalse(os.path.exists(p + ".tmp"))
 
 
 if __name__ == "__main__":
