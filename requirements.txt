@@ -1,3 +1,0 @@
-# No third-party Python packages are required.
-# fetch_bulletins.py, server.py and scripts/validate_bulletins.py use only
-# the Python standard library (urllib, json, http.server, ...).

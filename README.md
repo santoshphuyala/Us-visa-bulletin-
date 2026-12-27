@@ -1,146 +1,109 @@
-# US Visa Bulletin Tracker
+# US Visa Bulletin Tracker — F4 focus (Nepal / ROW)
 
-Collects US Visa Bulletin tables (Final Action Dates and Dates for Filing)
-for the current month and the upcoming months into `bulletins.json`, and runs
-daily on GitHub Actions to keep the data current and alert when a new bulletin
-month appears. A static tracker page (`index.html`, deployed to GitHub Pages)
-visualises the synced data in the browser, and `server.py` provides a local
-viewer with periodic syncing.
+A single-file, browser-only web app (`index.html`, deployed to GitHub Pages)
+that tracks USCIS case status and estimates approval timelines from Visa
+Bulletin movement.
+
+**Defaults:** category **F4** (brothers & sisters of U.S. citizens) ·
+chargeability **ROW** — Nepal is covered by "All Chargeability Areas Except
+Those Listed" in the Visa Bulletin · **Final Action** dates.
+**F1, F2A, F2B and F3 remain fully searchable**, as do the IN / CN / MX / PH
+columns.
+
+## Features
+
+1. **Approval timeline predictor** — enter your priority date (usually the
+   date on your I-130 notice) to see your gap to the latest cutoff and a
+   Fast / Base / Slow / Trend range of bulletin months in which the cutoff
+   could reach your date. Rates are windowed average advances (12/24/36
+   months) plus a regression cross-check — cutoffs sit flat most months,
+   then jump, so a range is more honest than a single date. Includes a
+   movement chart (last 2y / 5y / all history), recent-movement table,
+   movement statistics, and a configurable post-current processing buffer
+   (consular vs. adjustment of status).
+2. **My USCIS case status** — paste the JSON your logged-in my.uscis.gov
+   account returns (`/account/case-service/api/cases/<receipt>`) to get a
+   decoded timeline (NIEM v5.0 event codes), notices, flags and
+   days-since-filing. Step-by-step instructions and a copyable bookmarklet
+   are built into the page, plus a one-click hand-off to the official
+   egov.uscis.gov status page and a labelled sample case. Cases saved in the
+   page stay in your browser's `localStorage`.
+3. **All family categories** — latest cutoffs for F1/F2A/F2B/F3/F4 at a
+   glance; click a row to load it into the predictor.
+
+Everything runs locally in the browser: **no data leaves your device** and
+the page has zero external asset requests (works offline / from `file://`).
 
 ## Layout
 
-- `fetch_bulletins.py` — the scraper. Fetches the bulletin PDF from
-  `travel.state.gov` via the `cors.tools` proxy (which bypasses the
-  Cloudflare WAF that blocks direct access from CI runners), parses the
-  Markdown table output, and merges the results into `bulletins.json`.
-- `index.html` — the tracker UI (single-file page: priority-date status,
-  predictor, forecasts, case tracking, notes). `visa_bulletin_tracker.html`
-  is a byte-identical copy kept for the local server's historical route;
-  the test suite asserts the two never drift apart. Edit both or
-  re-copy one over the other after editing.
-- `server.py` — local development/preview server. Serves `index.html`
-  at `/`, the latest data at `/bulletins.json`, and accepts `POST /sync`
-  to force a refresh from GitHub. Only the tracker HTML files and
-  `bulletins.json` are served — never repository source, tests, logs,
-  or `.git`. See "Running the local server" below.
-- `scripts/validate_bulletins.py` — schema/shrink/completeness validator
-  the workflow runs on freshly fetched data before committing it.
-- `requirements.txt` — no third-party Python packages are required; the
-  script uses only the standard library. Python 3.12 is used in CI
-  (any Python ≥ 3.9 works locally).
-- `tests/` — unit tests for the parsing, date/category/chart logic, the
-  file-writing helpers, `main()` failure paths (404s, partial parses,
-  corrupt data files), the server's sync/allowlist logic, dataset
-  validation, and static checks of the tracker page (including a
-  `node --check` syntax pass over its inline script when Node is
-  available).
-- `.github/workflows/check-visa.yml` — daily schedule that runs the tests,
-  fetches/validates bulletins, commits any updated `bulletins.json`
-  (validated never to shrink), uploads `fetch_errors.log` as a workflow
-  artifact, and opens a GitHub issue when a new bulletin month is published.
-- `.github/workflows/deploy-pages.yml` — tests, then publishes a minimal
-  site directory (`index.html`, its copy, and `bulletins.json`) to
-  GitHub Pages on pushes to `main`.
+- `index.html` — the built site (self-contained: app + embedded data).
+  **Do not hand-edit** — rebuild it (below).
+- `src/app_template.html` — app source with two placeholders:
+  `/*__EVENT_CODES__*/` and `/*__VB_DATA__*/`.
+- `src/eventcodes.js` — NIEM v5.0 event-code dictionary, reused from
+  [gsoosk/uscis-tracker](https://github.com/gsoosk/uscis-tracker) (MIT).
+- `data/family.json` — family-category Visa Bulletin history
+  (one record per line), from the CC0 dataset below.
+- `build.py` — embeds `src/eventcodes.js` + `data/family.json` into
+  `src/app_template.html` and writes `index.html`. Standard library only.
+- `update_data.py` — downloads the latest upstream dataset, refreshes
+  `data/family.json` (family categories only), and rebuilds `index.html`.
+- `tests/test_tracker_static.py` — CI gate: placeholders replaced,
+  committed build is current, embedded data matches `data/family.json`,
+  F4/ROW defaults, family-only schema, no external assets, and a
+  `node --check` syntax pass over the inline scripts when node is available.
+- `.github/workflows/check-visa.yml` — daily (08:00 Nepal time): run tests,
+  refresh data via `update_data.py`, validate, commit `data/family.json` +
+  `index.html` if changed, and open an issue when a new bulletin month appears.
+- `.github/workflows/deploy-pages.yml` — on push to `main`: run tests, then
+  publish only `index.html` to GitHub Pages.
 
-## Output format
+## Data source
 
-`bulletins.json` (one record per line, so bot commits stay reviewable):
+[armanckeser/visa-bulletin-data](https://github.com/armanckeser/visa-bulletin-data)
+(CC0) — machine-readable Visa Bulletin history refreshed daily by a GitHub
+Action upstream. The tracker embeds the family subset
+(bulletins from 2015-10 onward, all five chargeability areas).
 
-```json
-{
-  "records": [
-    {"m":"2024-01","type":"FAD","cat":"F1","area":"All other (incl. Nepal)","date":"2024-01-01"}
-  ],
-  "meta": {"complete_months": ["2024-01"], "attempts": {}}
-}
+Snapshot in this build: latest bulletin **2027-01** — F4 ROW Final Action
+cutoff **2012-10-22**, Dates for Filing **2012-11-01**. Recent F4 ROW pace:
+~146 days/month (12-mo avg), ~80 (24-mo), ~55 (36-mo); flat in 5 of the last
+12 bulletins — hence the scenario range.
+
+## Run locally
+
+Open `index.html` in a browser, or serve the folder:
+
+```sh
+python3 -m http.server 8000   # then visit http://localhost:8000
 ```
 
-Record fields:
+## Rebuild / refresh data
 
-- `m` — bulletin month, `YYYY-MM`.
-- `type` — `FAD` (Final Action Dates) or `DF` (Dates for Filing). The chart
-  type is detected from the PDF section heading rather than assumed from row
-  order.
-- `cat` — the visa category (e.g. `F1`, `EB1`, `EB3 Other Workers`,
-  `EB5 Rural`).
-- `area` — the chargeable area / country column (`All other (incl. Nepal)`,
-  `China`, `India`, `Mexico`, `Philippines`). The mapping comes from the
-  table header row itself, never from assumed column positions.
-- `date` — `YYYY-MM-DD`, or the literal `C` (current) / `U` (unavailable).
-
-The `meta` block tracks which months have been fully collected and how many
-attempts incomplete months have had. A month counts as complete only when
-**both** charts parsed with a plausible minimum number of records/categories
-per chart — a truncated proxy response never marks a month complete, and
-reaching any attempt count never marks a month complete either (incomplete
-months keep being retried on each run). A `404` for a future month simply
-means "not posted yet": it is not counted as an attempt and never marks the
-month complete.
-
-Data-safety guarantees:
-
-- A failed, blocked, or partial fetch never deletes previously collected
-  records. Partial parses merge per record; a month's old records are only
-  replaced wholesale after a complete parse of that month.
-- A corrupt `bulletins.json` is backed up to `bulletins.json.corrupt.bak`
-  and left untouched (the run fails) instead of being reset to empty.
-- The scraper refuses to write a dataset smaller than the existing one.
-
-## Running locally
-
-```bash
-python fetch_bulletins.py                 # current month + next two
-python fetch_bulletins.py --backfill-from 2024-01 --backfill-to 2024-06
-python fetch_bulletins.py --out path/to/bulletins.json
-```
-
-Running the script updates `bulletins.json` in place. A `new_bulletin.txt`
-file is written when a month newer than the existing data is found (a stale
-one from a previous run is removed at startup). Diagnostics go to
-`fetch_errors.log` next to the output file; that log is intentionally not
-committed to git.
-
-## Running the local server
-
-```bash
-python server.py            # http://127.0.0.1:8000
-HOST=0.0.0.0 PORT=8000 python server.py   # deliberate LAN/preview exposure
-```
-
-Configuration via environment: `HOST` (default `127.0.0.1`), `PORT`
-(default `8000`), `BULLETINS_REMOTE_URL` (default: this repo's
-`bulletins.json` on `main` via the raw URL), `SYNC_INTERVAL` (seconds,
-default `3600`). Endpoints: `GET /` and `GET /index.html` (tracker),
-`GET /bulletins.json` (latest synced data), `POST /sync` (force refresh;
-`GET /sync` returns 405 so a bare link cannot trigger a write). Synced
-payloads are validated before they replace the local file, which is
-written atomically.
-
-## Tests
-
-```bash
+```sh
+python3 build.py        # rebuild index.html from src/ + data/family.json
+python3 update_data.py  # download newest bulletin data, then rebuild
 python -m unittest discover -s tests
 ```
 
-## Notes
+Python ≥ 3.9, standard library only (plus `node` for the optional JS
+syntax test). No `pip install` needed.
 
-- By default the script targets the current month plus the next two months
-  to check for upcoming bulletins. Use `--backfill-from/--backfill-to`
-  (above) to fill a historical range explicitly. Note the tracker mainly
-  analyses family-based categories (F1–F4) and its forecasts need at least
-  a few months of history, so a freshly seeded dataset shows limited
-  trend/predictor output until enough months accumulate.
-- The bulletin PDF is fetched through `cors.tools` because `travel.state.gov`
-  serves its HTML pages behind a Cloudflare WAF that blocks all direct
-  requests from CI runners. The PDF files are not WAF-protected, and the
-  proxy retrieves them successfully, returning clean Markdown tables.
-  Treat proxy output as untrusted: HTTP 429/5xx responses are retried with
-  backoff, oversized responses are rejected, and every parsed row is
-  validated (header-derived areas, real calendar dates, dropped rows are
-  reported in `fetch_errors.log`).
-- Requests are throttled (a short sleep between fetches) to be polite to the
-  reader proxy, and transient network errors are retried with backoff.
-- The tracker page stores your cases/notes only in your browser's
-  `localStorage`. The optional AI Analysis button sends bulletin facts
-  (never your API key anywhere except Anthropic, and the key itself is
-  not saved) using a key you paste in for that session.
+## Notes & disclaimer
+
+- Nepal has no separate Visa Bulletin column — it is ROW. If the beneficiary
+  is chargeable to another country, that column applies; confirm details
+  with your attorney/NVC.
+- USCIS offers no public API for personal cases (the Case Status API needs
+  federal approval), so case tracking parses your own account JSON locally —
+  the same approach as the open-source trackers credited below.
+- Estimates only — not legal advice, not affiliated with USCIS or the U.S.
+  Department of State. Always confirm with the
+  [official Visa Bulletin](https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin.html)
+  and the [official USCIS Case Status page](https://egov.uscis.gov/casestatus/landing.do).
+
+## Credits
+
+- Visa Bulletin data: [armanckeser/visa-bulletin-data](https://github.com/armanckeser/visa-bulletin-data) (CC0)
+- Case-JSON approach & NIEM event-code dictionary: [gsoosk/uscis-tracker](https://github.com/gsoosk/uscis-tracker) (MIT)
+- Independent inspiration: [humanstack/uscis-case-tracker](https://github.com/humanstack/uscis-case-tracker) (MIT)

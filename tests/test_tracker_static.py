@@ -1,65 +1,139 @@
-"""Static checks for the tracker page (index.html).
+"""Static + data checks for the rewritten tracker (index.html).
 
-These exist because the inline <script> previously shipped with
-syntax errors that killed the whole page and no test caught it.
+The app is a single self-contained HTML file: the Visa Bulletin family
+dataset (data/family.json) and the NIEM event-code dictionary
+(src/eventcodes.js) are embedded by build.py. These tests pin the
+invariants CI depends on:
+  * build placeholders are replaced, and the committed build is current
+  * defaults are F4 + ROW (Nepal) + Final Action
+  * embedded data == data/family.json, family categories/countries only
+  * no external assets (the page must work offline / from file://)
+  * every inline <script> parses under node when available
 """
+import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INDEX = ROOT / "index.html"
-MIRROR = ROOT / "visa_bulletin_tracker.html"
+TEMPLATE = ROOT / "src" / "app_template.html"
+FAMILY_JSON = ROOT / "data" / "family.json"
+
+FAMILY_CATS = {"F1", "F2A", "F2B", "F3", "F4"}
+COUNTRIES = {"ROW", "IN", "CN", "MX", "PH"}
+CHARTS = {"final_action", "dates_for_filing"}
+ROW_FIELDS = {"bulletin", "chart", "category", "country", "status", "date"}
 
 
-def _script(html):
-    blocks = re.findall(r"<script>(.*?)</script>", html, re.S)
-    assert blocks, "no inline script block found"
-    return blocks[-1]
-
-
-def _function_segment(html, name):
-    start = html.index(f"function {name}")
-    nxt = html.find("\nfunction ", start + 1)
-    return html[start:nxt if nxt != -1 else len(html)]
+def _embedded(html, marker):
+    """Decode the JS value assigned after `marker` (e.g. 'window.VB_DATA = ')."""
+    start = html.index(marker) + len(marker)
+    while html[start] in " \t\r\n":
+        start += 1
+    value, _end = json.JSONDecoder().raw_decode(html, start)
+    return value
 
 
 class TestTrackerStatic(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.html = INDEX.read_text(encoding="utf-8")
+        cls.template = TEMPLATE.read_text(encoding="utf-8")
+        cls.family_file = json.loads(FAMILY_JSON.read_text(encoding="utf-8"))
+        cls.vb_data = _embedded(cls.html, "window.VB_DATA = ")
 
-    def test_duplicate_pages_are_identical(self):
-        self.assertEqual(INDEX.read_bytes(), MIRROR.read_bytes(),
-                         "index.html and visa_bulletin_tracker.html must not drift apart")
+    # -- build integrity -------------------------------------------------
+    def test_template_has_each_placeholder_once(self):
+        self.assertEqual(self.template.count("__VB_DATA__"), 1)
+        self.assertEqual(self.template.count("__EVENT_CODES__"), 1)
+
+    def test_placeholders_replaced_in_build(self):
+        self.assertNotIn("__VB_DATA__", self.html)
+        self.assertNotIn("__EVENT_CODES__", self.html)
+
+    def test_committed_build_is_current(self):
+        before = INDEX.read_bytes()
+        subprocess.run(
+            [sys.executable, str(ROOT / "build.py")],
+            check=True, capture_output=True, text=True, cwd=ROOT,
+        )
+        after = INDEX.read_bytes()
+        self.assertEqual(
+            before, after,
+            "index.html is stale — run `python3 build.py` (or update_data.py) "
+            "and commit the rebuilt index.html",
+        )
+
+    def test_event_code_dictionary_embedded(self):
+        # JS object literal (unquoted keys), so regex-check key definitions.
+        self.assertRegex(self.html, r"\bIAF\s*:")  # receipt
+        self.assertRegex(self.html, r"\bDA\s*:")   # approved
+
+    # -- requirements: F4 default, Nepal = ROW, all cats searchable -----
+    def test_defaults_are_f4_row_final_action(self):
+        tpl = self.template
+        self.assertIn('data-cat="F4"', tpl)
+        self.assertIn("||'F4'", tpl)  # state.cat fallback
+        self.assertIn('<option value="ROW" selected>', tpl)
+        self.assertIn('<option value="final_action" selected>', tpl)
+
+    def test_all_family_categories_present_in_ui(self):
+        for cat in sorted(FAMILY_CATS):
+            self.assertIn(f'data-cat="{cat}"', self.template)
+
+    # -- embedded data ----------------------------------------------------
+    def test_embedded_data_matches_family_json(self):
+        self.assertEqual(self.vb_data, self.family_file)
+
+    def test_data_is_family_only_and_well_formed(self):
+        self.assertGreaterEqual(len(self.vb_data), 6000)
+        for row in self.vb_data:
+            self.assertEqual(set(row), ROW_FIELDS)
+            self.assertIn(row["category"], FAMILY_CATS)
+            self.assertIn(row["country"], COUNTRIES)
+            self.assertIn(row["chart"], CHARTS)
+            self.assertIn(row["status"], {"date", "current"})
+
+    def test_history_covers_latest_bulletin(self):
+        latest = max(row["bulletin"] for row in self.vb_data)
+        self.assertGreaterEqual(latest, "2027-01")
+        f4_row_fa = [
+            r for r in self.vb_data
+            if r["category"] == "F4" and r["country"] == "ROW"
+            and r["chart"] == "final_action"
+        ]
+        self.assertTrue(f4_row_fa)
+        self.assertEqual(f4_row_fa[-1]["bulletin"], latest)
+
+    # -- self-containment ---------------------------------------------------
+    def test_no_external_assets(self):
+        external = re.findall(
+            r'<(?:script|link|img)[^>]+(?:src|href)\s*=\s*"https?://', self.html
+        )
+        self.assertEqual(external, [])
 
     @unittest.skipUnless(shutil.which("node"), "node not available")
-    def test_inline_script_parses_under_node(self):
-        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False,
-                                         encoding="utf-8") as f:
-            f.write(_script(self.html))
-            path = f.name
-        try:
-            result = subprocess.run(["node", "--check", path],
-                                    capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0,
-                             f"tracker script failed node --check:\n{result.stderr}")
-        finally:
-            Path(path).unlink(missing_ok=True)
-
-    def test_no_undefined_catch_handler_call(self):
-        self.assertNotIn("catch(e){t(", self.html)
-
-    def test_forecast_filters_by_area(self):
-        segment = _function_segment(self.html, "renderForecast")
-        self.assertIn("r.area===S.set.area", segment)
-
-    def test_category_table_filters_by_selected_category(self):
-        segment = _function_segment(self.html, "renderCatTable")
-        self.assertIn("r.cat===S.set.cat", segment)
+    def test_inline_scripts_parse_under_node(self):
+        blocks = re.findall(r"<script>(.*?)</script>", self.html, re.S)
+        self.assertTrue(blocks)
+        for i, block in enumerate(blocks):
+            with tempfile.NamedTemporaryFile(
+                "w", suffix=".js", delete=False, encoding="utf-8"
+            ) as fh:
+                fh.write(block)
+                path = fh.name
+            result = subprocess.run(
+                ["node", "--check", path], capture_output=True, text=True
+            )
+            self.assertEqual(
+                result.returncode, 0,
+                f"script block {i} failed node --check:\n{result.stderr}",
+            )
 
 
 if __name__ == "__main__":
