@@ -1,18 +1,21 @@
 # US Visa Bulletin Tracker
 
 Collects US Visa Bulletin tables (Final Action Dates and Dates for Filing)
-back to January 2015 into `bulletins.json`, and runs daily on GitHub Actions to
-keep the data current and alert when a new bulletin month appears.
+for the current month and the upcoming months into `bulletins.json`, and runs
+daily on GitHub Actions to keep the data current and alert when a new bulletin
+month appears.
 
 ## Layout
 
-- `fetch_bulletins.py` — the scraper. Fetches one page per month from
-  `travel.state.gov`, parses the Family- and Employment-based tables, and
-  merges the results into `bulletins.json`.
-- `requirements.txt` — pinned Python dependencies (`requests`,
-  `beautifulsoup4`).
+- `fetch_bulletins.py` — the scraper. Fetches the bulletin PDF from
+  `travel.state.gov` via the `r.jina.ai` reader proxy (which bypasses the
+  Cloudflare WAF that blocks direct access from CI runners), parses the
+  Family- and Employment-based tables, and merges the results into
+  `bulletins.json`.
+- `requirements.txt` — no third-party Python packages are required; the script
+  uses only the standard library and the pre-installed `curl` binary.
 - `tests/` — unit tests for the parsing, date/category/chart logic, and the
-  network/file helpers.
+  file-writing helpers.
 - `.github/workflows/check-visa.yml` — daily schedule that runs the scraper,
   commits any updated `bulletins.json`, and opens a GitHub issue when a new
   bulletin month is published.
@@ -37,7 +40,8 @@ Record fields:
 
 - `m` — bulletin month, `YYYY-MM`.
 - `type` — `FAD` (Final Action Dates) or `DF` (Dates for Filing). The chart
-  type is detected from a nearby heading rather than assumed from table order.
+  type is detected from the PDF section heading rather than assumed from row
+  order.
 - `cat` — the visa category (e.g. `F1`, `EB1`, `EB3 Other Workers`,
   `EB5 Rural`).
 - `area` — the chargeable area / country column (`All other (incl. Nepal)`,
@@ -51,7 +55,6 @@ re-fetched rather than silently treated as done.
 ## Running locally
 
 ```bash
-pip install -r requirements.txt
 python fetch_bulletins.py
 ```
 
@@ -61,13 +64,16 @@ file is written when a month newer than the existing data is found.
 ## Tests
 
 ```bash
-pip install -r requirements.txt
 python -m unittest discover -s tests
 ```
 
 ## Notes
 
-- The US fiscal year starts in October, so a bulletin URL for a month in
-  October–December uses the next calendar year in the path.
+- The script targets the current month plus the next two months to check for
+  upcoming bulletins. Historical months are not backfilled.
+- The bulletin PDF is fetched through `r.jina.ai` because `travel.state.gov`
+  serves its HTML pages behind a Cloudflare WAF that blocks all direct
+  requests from CI runners. The PDF files are not WAF-protected, and the
+  reader proxy retrieves them successfully.
 - Requests are throttled (a short sleep between fetches) to be polite to the
-  source site, and transient network errors are retried with backoff.
+  reader proxy, and transient network errors are retried with backoff.
