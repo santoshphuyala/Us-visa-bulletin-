@@ -1,0 +1,6 @@
+=== curl HTTP/1.1 ===
+HTTP 403
+=== curl HTTP/2 ===
+HTTP 403
+=== wget ===
+wget: failed (exit 8)
