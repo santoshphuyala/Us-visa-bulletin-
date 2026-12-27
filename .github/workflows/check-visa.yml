@@ -26,10 +26,13 @@ jobs:
               -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
               -H "Accept-Language: en-US,en;q=0.5" \
               "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-december-2026.html" || true
-            echo "=== Playwright + alternatives ==="
-            pip install -q playwright cloudscraper
+            echo "=== curl-impersonate + Playwright stealth ==="
+            curl -fsSL "https://github.com/lwthiker/curl-impersonate/releases/latest/download/curl-impersonate-chrome.x86_64" -o /usr/local/bin/curl-impersonate-chrome 2>&1 | tail -1
+            chmod +x /usr/local/bin/curl-impersonate-chrome 2>/dev/null || true
+            pip install -q playwright
+            sudo apt-get install -y -q xvfb 2>/dev/null | tail -1
             python3 -m playwright install chromium --with-deps 2>/dev/null
-            python3 probe_playwright.py 2>&1 || echo "Probe: failed"
+            xvfb-run python3 probe_playwright.py 2>&1 || echo "Probe: failed"
           } > waf_probe.txt 2>&1
       - run: python -m unittest discover -s tests
       - run: python fetch_bulletins.py
