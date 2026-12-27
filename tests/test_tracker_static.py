@@ -49,8 +49,37 @@ class TestTrackerStatic(unittest.TestCase):
 
     # -- build integrity -------------------------------------------------
     def test_template_has_each_placeholder_once(self):
-        self.assertEqual(self.template.count("__VB_DATA__"), 1)
-        self.assertEqual(self.template.count("__EVENT_CODES__"), 1)
+        for marker in ("__VB_DATA__", "__EVENT_CODES__", "__PREDICT_JS__", "__CASE_JS__"):
+            self.assertEqual(self.template.count(marker), 1, f"{marker} must appear once")
+
+    def test_logic_modules_are_embedded(self):
+        self.assertIn("var VBMath = (function", self.html)
+        self.assertIn("var CaseKit = (function", self.html)
+        self.assertIn("PR.bootstrap(", self.html)
+        self.assertIn("CK.diffSnapshots(", self.html)
+
+    # -- document structure (regression: a duplicated tail shipped once) ---
+    def test_document_closes_exactly_once(self):
+        for name, text in (("index.html", self.html), ("template", self.template)):
+            self.assertEqual(text.count("</html>"), 1, f"{name} closes </html> more than once")
+            self.assertEqual(text.count("<html"), 1, f"{name} opens <html> more than once")
+            self.assertEqual(text.count("</body>"), 1, f"{name} closes </body> more than once")
+
+    def test_nothing_after_the_document(self):
+        for name, text in (("index.html", self.html), ("template", self.template)):
+            tail = text[text.rindex("</html>") + len("</html>"):]
+            self.assertEqual(tail.strip(), "", f"{name} has content after </html>: {tail[:80]!r}")
+        # every </script> must belong to an opened <script> (no stray closers)
+        self.assertEqual(self.html.count("<script"), self.html.count("</script>"),
+                         "unbalanced <script> tags in index.html")
+
+    def test_new_feature_hooks_present(self):
+        for element_id in (
+            "progressRibbon", "etaPanel", "bandPanel", "plannerResult",
+            "backtestPanel", "targetDate", "caseStage", "caseDiff",
+            "caseDeadlines", "caseDashboard", "exportCasesBtn", "maskToggle",
+        ):
+            self.assertIn(f'id="{element_id}"', self.template, f"missing #{element_id}")
 
     def test_placeholders_replaced_in_build(self):
         self.assertNotIn("__VB_DATA__", self.html)
