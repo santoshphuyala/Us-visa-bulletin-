@@ -1,0 +1,13 @@
+# Generated output (bulletins.json is intentionally committed by the workflow;
+# only the transient alert file and caches are ignored).
+new_bulletin.txt
+
+# Python caches / temp files
+__pycache__/
+*.pyc
+*.tmp
+
+# Virtual environments
+.venv/
+venv/
+env/
