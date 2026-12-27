@@ -1,6 +1,9 @@
 # Generated output (bulletins.json is intentionally committed by the workflow;
-# only the transient alert file and caches are ignored).
+# only transient files are ignored).
 new_bulletin.txt
+fetch_errors.log
+*.corrupt.bak
+_site/
 
 # Python caches / temp files
 __pycache__/

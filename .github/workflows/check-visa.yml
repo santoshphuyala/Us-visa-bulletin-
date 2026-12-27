@@ -6,9 +6,13 @@ on:
 permissions:
   contents: write
   issues: write
+concurrency:
+  group: check-visa
+  cancel-in-progress: false
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -16,34 +20,56 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -r requirements.txt
+      # No third-party packages are required (standard library only), so
+      # there is intentionally no pip install step.  The test suite also
+      # syntax-checks the tracker JavaScript with node when available.
       - run: python -m unittest discover -s tests
-      - run: python fetch_bulletins.py
-      - name: Save new data
+      - name: Save previously committed data as validation baseline
+        run: |
+          git show HEAD:bulletins.json > /tmp/baseline-bulletins.json || \
+            echo '{"records": [], "meta": {}}' > /tmp/baseline-bulletins.json
+      - name: Fetch bulletins
+        id: fetch
+        continue-on-error: true
+        run: python fetch_bulletins.py
+      - name: Validate fetched data
+        id: validate
         if: always()
+        run: python scripts/validate_bulletins.py --baseline /tmp/baseline-bulletins.json bulletins.json
+      - name: Upload fetch log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fetch-errors-log
+          path: fetch_errors.log
+          if-no-files-found: ignore
+      - name: Save new data
+        if: always() && steps.validate.outcome == 'success'
         run: |
           git config user.name "visa-bot"
           git config user.email "visa-bot@users.noreply.github.com"
-          # Stage whatever exists: bulletins.json (if collected) and the
-          # error log (so failures are visible).
-          git add bulletins.json fetch_errors.log 2>/dev/null || \
-            git add fetch_errors.log 2>/dev/null || true
+          # Only bulletins.json is committed.  fetch_errors.log is a
+          # transient diagnostic kept as a workflow artifact, not history.
+          git add bulletins.json
           git diff --cached --quiet || {
-            git fetch origin "${{ github.ref_name }}" || true
-            git rebase "origin/${{ github.ref_name }}" || true
+            git fetch origin "${{ github.ref_name }}"
+            git rebase "origin/${{ github.ref_name }}"
             git commit -m "Update bulletins"
             git push
           }
       - name: Alert by GitHub issue
-        if: always() && hashFiles('new_bulletin.txt') != ''
+        if: always() && steps.validate.outcome == 'success' && hashFiles('new_bulletin.txt') != ''
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           month="$(cat new_bulletin.txt)"
           title="New visa bulletin $month"
           # Avoid spamming duplicate issues for the same month.
-          if gh issue list --state open --search "$title" --json number | grep -q .; then
+          if gh issue list --state open --search "$title in:title" --json number | grep -q .; then
             echo "An alert for '$title' already exists; skipping."
             exit 0
           fi
           gh issue create --title "$title" \
             --body "@${{ github.repository_owner }} bulletins.json has been updated for $month."
+      - name: Fail if fetching or validation failed
+        if: always() && (steps.fetch.outcome == 'failure' || steps.validate.outcome == 'failure')
+        run: exit 1
