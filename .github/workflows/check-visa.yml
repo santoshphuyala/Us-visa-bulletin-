@@ -29,15 +29,7 @@ jobs:
             echo "=== Playwright Chromium ==="
             pip install -q playwright
             python3 -m playwright install chromium --with-deps 2>/dev/null
-            python3 -c "
-            from playwright.sync_api import sync_playwright
-            with sync_playwright() as p:
-                b = p.chromium.launch()
-                pg = b.new_page(user_agent='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36')
-                pg.goto('https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-december-2026.html', timeout=60000)
-                print('Playwright: success, title=' + repr(pg.title()))
-                b.close()
-            " 2>&1 || echo "Playwright: failed"
+            python3 probe_playwright.py 2>&1 || echo "Playwright: failed"
           } > waf_probe.txt 2>&1
       - run: python -m unittest discover -s tests
       - run: python fetch_bulletins.py
