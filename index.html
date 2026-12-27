@@ -31,6 +31,12 @@ svg{width:100%;height:120px}svg.trend{height:180px}svg.bar{height:160px}
 .cat-pill.active{background:var(--f4);color:#fff;border-color:var(--f4)}
 .cat-pill.fam{border-color:var(--fam)}
 .ai-box{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;margin-top:8px;white-space:pre-wrap;font-size:14px}
+.predictor-estimate{background:var(--bg);border:1px solid var(--fam);border-radius:8px;padding:14px;margin-top:10px}
+.predictor-estimate .est-month{font:700 32px Georgia,serif;color:var(--fam)}
+.predictor-estimate .est-sub{font-size:14px;color:var(--mute);margin-top:4px}
+.predictor-stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.predictor-stats .stat-card{flex:1;min-width:120px}
+.predictor-disclaimer{font-size:12px;color:var(--mute);margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
 </style></head><body><main>
 <h1>Visa Bulletin Tracker<span class="lang-switch"><select id="lang" onchange="setLang(this.value)"><option value="en">EN</option><option value="es">ES</option><option value="ne">NE</option></select></span></h1>
 <div class="mute"><span id="t_saved"></span></div>
@@ -45,6 +51,19 @@ svg{width:100%;height:120px}svg.trend{height:180px}svg.bar{height:160px}
 <select id="type"><option value="FAD">Final Action Dates</option><option value="DF">Dates for Filing</option></select>
 <select id="area"></select>
 </div>
+</section>
+
+<!-- ===== Priority Date Predictor ===== -->
+<section style="border-color:var(--fam)">
+<h2 id="t_predictor">Priority Date Predictor</h2>
+<div class="mute" id="t_predictor_sub">Pick your category and country, enter your priority date, and get an estimate from how the visa bulletin cutoff has been moving.</div>
+<div class="row" style="margin-top:8px">
+<label id="t_pcat_label">Category <select id="pcat" onchange="predict()"></select></label>
+<label id="t_parea_label">Country <select id="parea" onchange="predict()"></select></label>
+<label id="t_ppd_label">Your priority date <input type="date" id="ppd" onchange="predict()"></label>
+<select id="ptype" onchange="predict()"><option value="FAD">Final Action Dates</option><option value="DF">Dates for Filing</option></select>
+</div>
+<div id="predictorResult" style="margin-top:10px"></div>
 </section>
 
 <!-- ===== Latest Bulletin Search ===== -->
@@ -198,6 +217,11 @@ guide_3:'If the cutoff is advancing, monitor the trend — your priority date ma
 guide_4:'If the cutoff retrogresses, do not panic — retrogressions are temporary and the cutoff typically advances again over time.',
 guide_5:'When your priority date becomes current, you can file your adjustment of status (I-485) or consular processing application.',
 guide_6:'Use the AI Analysis above for a personalized explanation of your situation and what to expect.',
+predictor:'Priority Date Predictor',predictor_sub:'Pick your category and country, enter your priority date, and get an estimate from how the visa bulletin cutoff has been moving.',
+pcat:'Category',parea:'Country',ppd:'Your priority date',ptype_f:'Final Action Dates',ptype_d:'Dates for Filing',
+est_current:'Your date is already current — you can file now.',est_month:'Estimated',est_sub:'At the recent pace of about',est_days_per_mo:'days of movement per month, your priority date of',est_could:'could become current around',est_away:'roughly',est_months_away:'months away',
+pred_current_cutoff:'Current cutoff',pred_movement:'Recent movement',pred_based_on:'Based on',pred_basis_months:'months',pred_disclaimer:'This is an estimate from recent Visa Bulletin movement, not a prediction USCIS or the State Department endorses. Cutoffs can speed up, slow down, or move backward (retrogress). Not legal advice.',
+pred_no_data:'No data for this category and country yet. Add bulletin data or sync first.',pred_enter_pd:'Enter a priority date to get an estimate.',pred_needs_rate:'Recent movement rate is zero or negative — no positive forecast available at this time.',pred_needs_date:'The current cutoff is Current (C) or Unavailable (U). Try a different category or chart type.',
 ai_no_data:'Add bulletin data first.',ai_prompt:'You are a visa bulletin expert specializing in family-based visa preference cases. Analyze the following visa bulletin data and provide: (1) current cutoff for each chargeability area, (2) month-over-month movement, (3) forecast dates for when the cutoff may reach key milestones, (4) a practical guide for the applicant based on their situation, (5) important caveats. Use only these facts and state that predictions are uncertain.\n\n'},
 es:{saved:'Los datos se guardan automáticamente.',saveFail:'Guardado automático falló. Haz una copia de JSON ahora.',priority:'Mi fecha de prioridad',pd_label:'Fecha de prioridad',
 cats:'Categorías basadas en familia',cats_sub:'F4 es la opción predeterminada. Selecciona cualquier categoría familiar para analizar su movimiento.',
@@ -237,6 +261,11 @@ guide_3:'Si la fecha de corte avanza, monitorea la tendencia — tu fecha de pri
 guide_4:'Si la fecha de corte retrocede, no te preocupes — los retrocesos son temporales y la fecha suele avanzar de nuevo con el tiempo.',
 guide_5:'Cuando tu fecha de prioridad quede al día, puedes presentar tu solicitud de ajuste de estado (I-485) o procesamiento consular.',
 guide_6:'Usa el Análisis de IA arriba para una explicación personalizada de tu situación y qué esperar.',
+predictor:'Predictor de fecha de prioridad',predictor_sub:'Elige tu categoría y país, introduce tu fecha de prioridad y obtén un estimado del movimiento reciente de la fecha de corte.',
+pcat:'Categoría',parea:'País',ppd:'Tu fecha de prioridad',ptype_f:'Fechas de acción final',ptype_d:'Fechas para solicitar',
+est_current:'Tu fecha ya está al día — puedes presentar ahora.',est_month:'Estimado',est_sub:'A la tasa reciente de aproximadamente',est_days_per_mo:'días de movimiento por mes, tu fecha de prioridad de',est_could:'podría quedar al día alrededor de',est_away:'aproximadamente',est_months_away:'meses',
+pred_current_cutoff:'Fecha de corte actual',pred_movement:'Movimiento reciente',pred_based_on:'Basado en',pred_basis_months:'meses',pred_disclaimer:'Esto es un estimado del movimiento reciente del boletín de visas, no una predicción respaldada por USCIS ni el Departamento de Estado. Las fechas de corte pueden acelerarse, frenarse o retroceder. No es asesoría legal.',
+pred_no_data:'No hay datos para esta categoría y país. Añade datos o sincroniza primero.',pred_enter_pd:'Introduce una fecha de prioridad para obtener un estimado.',pred_needs_rate:'La tasa de movimiento reciente es cero o negativa — no hay pronóstico positivo disponible ahora.',pred_needs_date:'La fecha de corte actual es Actual (C) o No disponible (U). Prueba otra categoría o tipo de tabla.',
 ai_no_data:'Añade datos de boletín primero.',ai_prompt:'Eres un experto en boletines de visas especializado en casos de preferencia familiar. Analiza los siguientes datos del boletín de visas y proporciona: (1) fecha de corte actual para cada área de carga, (2) movimiento mes a mes, (3) fechas de pronóstico para cuándo la fecha de corte podría alcanzar hitos clave, (4) una guía práctica para el solicitante según su situación, (5) advertencias importantes. Usa solo estos datos y declara que los pronósticos son inciertos.\n\n'},
 ne:{saved:'डिटा एकदम स्वचालित रूपमा保存 हुन्छ।',saveFail:'स्वचालित सञ्चय असफल भयो। فورًا JSON backup लिनुहोस्।',priority:'मेरो प्राथमिकता दिन',pd_label:'प्राथमिकता दिन',
 cats:'पारिवारिक श्रेणीहरू',cats_sub:'F4 default छ। आफ्नो विश्लेषण गर्न कुनै पारिवारिक श्रेणी छनौट गर्नुहोस्।',
@@ -276,12 +305,18 @@ guide_3:'cutoff advance गर्दैछ भने, เทรन्ड नि�
 guide_4:'cutoff retrogress भयो भने, panic नगर्नुहोस् — retrogression अस्थायी हुन्छ र cutoff通常 समयसँग अगाडि बढ्छ।',
 guide_5:'तपाईंको प्राथमिकता दिन current भएपछि, adjustment of status (I-485) वा consular processing application文件 गर्न सक्नुहुन्छ।',
 guide_6:'तपाईंको situation र के आशा गर्ने भन्ने बारेमा व्यक्तिगत pancha explanirationको लागि上文 AI analysis प्रयोग गर्नुहोस्।',
+predictor:'प्राथमिकता दिन predictor',predictor_sub:'तपाईंको श्रेणी र देश छनौट गर्नुहोस्, प्राथमिकता दिन लगइन गर्नुहोस् र recent cutoff movement बाट अनुमान लिनुहोस्।',
+pcat:'श्रेणी',parea:'देश',ppd:'तपाईंको प्राथमिकता दिन',ptype_f:'Final Action मितिहरू',ptype_d:'Filing को मितिहरू',
+est_current:'तपाईंको दिन अहिले current छ — अब file गर्न सक्नुहुन्छ।',est_month:'अनुमान',est_sub:'recent pace बाट लगभग',est_days_per_mo:'दिन/महिना movement को',est_could:'मा, तपाईंको प्राथमिकता दिन',est_away:'लगभग',est_months_away:'महिना',
+pred_current_cutoff:'वर्तमान cutoff',pred_movement:'recent movement',pred_based_on:'based on',pred_basis_months:'महिना',pred_disclaimer:'यो recent visa bulletin movement बाट अनुमान हो, USCIS वा State Department ले endorsement गरेको prediction होइन। Cutoffs تېز हुन, slow हुन वा retrogress गर्न सक्छ। Legal advice होइन।',
+pred_no_data:'यस श्रेणी र देशको data छैन। पहिले data新增 गर्नुहोस् वा sync गर्नुहोस्।',pred_enter_pd:'अनुमानको लागि प्राथमिकता दिन लगइन गर्नुहोस्।',pred_needs_rate:'recent movement rate  शून्य वा नकारात्मक छ — हाल available positive forecast छैन।',pred_needs_date:'वर्तमान cutoff Current (C) वा Unavailable (U) छ। अर्को श्रेणी वा chart प्रकार प्रयोग गर्नुहोस्।',
 ai_no_data:'पहिले bulletin data新增 गर्नुहोस्।',ai_prompt:'तपाईं family-based visa preference cases मा विशेषized visa bulletin expert हुनुहुन्छ। निम्न visa bulletin data विश्लेषण गर्नुहोस् र प्रदान गर्नुहोस्: (1) प्रत्येक chargeability क्षेत्रको वर्तमान cutoff, (2) महिना-प्रतिमहिना movement, (3) cutoff key milestones मा पहुँच्न forecast मितिहरू, (4) applicant को situation अनुसार practical guide, (5) महत्त्वपूर्ण caveats। यी तथ्यहरू मात्र प्रयोग गर्नुहोस् र forecast अनिश्चित भन्नुहोस्।\n\n'}
 };
 let T=I18N.en;
 function setLang(l){S.set.lang=l;document.documentElement.lang=l;T=I18N[l];applyLang()}
 function applyLang(){
 const map={t_saved:T.saved,t_priority:T.priority,t_pd_label:T.pd_label,t_cats:T.cats,t_cats_sub:T.cats_sub,
+t_predictor:T.predictor,t_predictor_sub:T.predictor_sub,t_pcat_label:T.pcat,t_parea_label:T.parea,t_ppd_label:T.ppd,
 t_search:T.search,t_search_sub:T.search_sub,t_search_btn:T.search_btn,t_status_tbl:T.status_tbl,t_forecast:T.forecast,t_forecast_sub:T.forecast_sub,t_guide:T.guide,t_ai_btn:T.ai_btn,
 t_trend:T.trend,t_rank:T.rank,t_compare:T.compare,t_compare_sub:T.compare_sub,t_proc:T.proc,t_proc_sub:T.proc_sub,t_status:T.status,t_status_sub:T.status_sub,
 t_add:T.add,t_official:T.official,t_sync:T.sync,t_paste_sub:T.paste_sub,t_bm_label:T.bm_label,t_parse:T.parse,
@@ -298,6 +333,77 @@ $('catPills').innerHTML=CATS.map(c=>`<span class="cat-pill${c==='F4'?' fam':''}$
 }
 function selectCat(cat){
 S.set.cat=cat;save();render();
+}
+
+// ===== Priority Date Predictor =====
+function predict(){
+const cat=$('pcat').value, area=$('parea').value, pd=$('ppd').value, ptype=$('ptype').value;
+const o=$('predictorResult');
+
+if(!cat||!area){o.innerHTML=`<div class="mute">${T.pred_no_data}</div>`;return}
+
+const recs=S.records.filter(r=>r.type===ptype&&r.cat===cat&&r.area===area).sort((a,b)=>a.m.localeCompare(b.m));
+if(!recs.length){o.innerHTML=`<div class="mute">${T.pred_no_data}</div>`;return}
+
+const latest=recs.at(-1);
+if(!pd){o.innerHTML=`<div class="mute">${T.pred_enter_pd}</div>`;return}
+
+// Current status
+const cur=latest.date==='C';
+if(cur){
+o.innerHTML=`<div class="predictor-estimate"><div class="est-month" style="color:var(--ok)">${T.est_current}</div></div>`;
+return;
+}
+
+if(!isDate(latest)){o.innerHTML=`<div class="mute">${T.pred_needs_date}</div>`;return}
+
+// Calculate rate over last 12 months
+const datedRecs=recs.filter(r=>isDate(r));
+const recent=datedRecs.filter(r=>r.m>=shift(latest.m,-12));
+const basisMonths=recent.length||datedRecs.length;
+
+if(recent.length<2){o.innerHTML=`<div class="mute">${T.pred_no_data}</div>`;return}
+
+const first=recent[0];
+const monthsSpan=(new Date(latest.m).getFullYear()-new Date(first.m).getFullYear())*12+new Date(latest.m).getMonth()-new Date(first.m).getMonth();
+const rate=monthsSpan>0?(day(latest.date)-day(first.date))/monthsSpan:0;
+
+// Build result
+if(rate<=0){
+o.innerHTML=`<div class="predictor-estimate">
+<div class="est-month">${T.pred_needs_rate}</div>
+<div class="predictor-stats">
+<div class="stat-card"><div class="v">${esc(latest.date)}</div><div class="l">${T.pred_current_cutoff}</div></div>
+<div class="stat-card"><div class="v">${Math.round(rate)}</div><div class="l">${T.pred_movement}</div></div>
+<div class="stat-card"><div class="v">${basisMonths}</div><div class="l">${T.pred_based_on} ${T.pred_basis_months}</div></div>
+</div></div>`;
+return;
+}
+
+// Estimate when priority date becomes current
+const pdDay=day(pd), cutoffDay=day(latest.date);
+if(pdDay<=cutoffDay){
+// Already current
+o.innerHTML=`<div class="predictor-estimate"><div class="est-month" style="color:var(--ok)">${T.est_current}</div></div>`;
+return;
+}
+
+const monthsToReach=(pdDay-cutoffDay)/rate;
+const estDate=new Date((cutoffDay+rate*monthsToReach)*864e5);
+const estMonth=estDate.toISOString().slice(0,7);
+const estYear=estDate.getFullYear();
+const estMonthName=MON[estDate.getUTCMonth()];
+
+o.innerHTML=`<div class="predictor-estimate">
+<div class="est-month">${estMonthName} ${estYear}</div>
+<div class="est-sub">${T.est_sub} <b>${Math.round(rate)}</b> ${T.est_days_per_mo}, ${T.est_could} ${pd} ${T.est_could} <b>${estMonthName} ${estYear}</b> — ${T.est_away} <b>${Math.round(monthsToReach)}</b> ${T.est_months_away}.</div>
+<div class="predictor-stats">
+<div class="stat-card"><div class="v">${esc(latest.date)}</div><div class="l">${T.pred_current_cutoff}</div></div>
+<div class="stat-card"><div class="v">${Math.round(rate)}</div><div class="l">${T.pred_movement}</div></div>
+<div class="stat-card"><div class="v">${basisMonths} ${T.pred_basis_months}</div><div class="l">${T.pred_based_on}</div></div>
+</div>
+<div class="predictor-disclaimer">${T.pred_disclaimer}</div>
+</div>`;
 }
 
 // ===== Latest Bulletin Search =====
@@ -604,6 +710,7 @@ renderCatPills();
 analyse();
 renderSearch();
 renderCompare();renderProc();renderStatus();
+predict();
 const have=new Set(S.records.map(r=>r.m));let miss=[],end=new Date().toISOString().slice(0,7);for(let m='2015-01';m<=end;m=shift(m,1))if(!have.has(m))miss.push(m);
 $('cover').textContent=`${have.size} months saved. ${miss.length} missing since 2015-01${miss.length?', starting '+miss[0]:''}.`;
 $('hist').innerHTML='<tr><th>Month<th>Date<th>Change</tr>'+series().map((r,i,a)=>`<tr><td>${esc(r.m)}<td>${esc(r.date)}<td>${i?esc(move(r,a[i-1])):''}</td></tr>`).reverse().join('');
@@ -616,7 +723,10 @@ function ics(){const d=today().replace(/-/g,'');dl('visa-check.ics',['BEGIN:VCAL
 
 // ===== Init =====
 $('area').innerHTML=AREAS.map(c=>`<option>${c}</option>`).join('');
+$('pcat').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');
+$('parea').innerHTML=AREAS.map(c=>`<option>${c}</option>`).join('');
 ['type','cat','area','pd','days'].forEach(k=>{$(k).value=S.set[k];$(k).onchange=()=>{S.set[k]=k==='days'?Math.max(1,+$(k).value||7):$(k).value;$('aiOut').textContent='';save();render()}});
+$('pcat').value=S.set.cat||'F4';$('parea').value=S.set.area||AREAS[0];$('ppd').value=S.set.pd||'';
 async function sync(){const u=$('src').value.trim();if(!u)return;S.set.src=u;save();try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json(),before=S.records.map(x=>x.m).sort().at(-1);d.records.forEach(put);save();render();const now=S.records.map(x=>x.m).sort().at(-1);if(before&&now>before)tell(T.newBulletin+now);$('msg').textContent=T.syncedTo+' '+now}catch(e){$('msg').textContent=T.syncFail}}
 $('src').value=S.set.src||'';
 setLang(S.set.lang||'en');
