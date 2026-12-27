@@ -1,9 +1,11 @@
-# Generated output (bulletins.json is intentionally committed by the workflow;
-# only transient files are ignored).
+# Published site build output (only index.html is deployed, via workflow)
+_site/
+
+# Transient/legacy workflow files (never committed)
+data/visa_bulletin.json
 new_bulletin.txt
 fetch_errors.log
 *.corrupt.bak
-_site/
 
 # Python caches / temp files
 __pycache__/

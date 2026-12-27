@@ -1,14 +1,18 @@
 name: Check visa bulletin
+
 on:
   schedule:
     - cron: "15 2 * * *"   # daily, 08:00 Nepal time
   workflow_dispatch:
+
 permissions:
   contents: write
   issues: write
+
 concurrency:
   group: check-visa
   cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -21,55 +25,49 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       # No third-party packages are required (standard library only), so
-      # there is intentionally no pip install step.  The test suite also
+      # there is intentionally no pip install step. The test suite also
       # syntax-checks the tracker JavaScript with node when available.
       - run: python -m unittest discover -s tests
-      - name: Save previously committed data as validation baseline
+      - name: Record currently committed bulletin
+        id: prev
         run: |
-          git show HEAD:bulletins.json > /tmp/baseline-bulletins.json || \
-            echo '{"records": [], "meta": {}}' > /tmp/baseline-bulletins.json
-      - name: Fetch bulletins
+          latest="$(python3 -c "import json; print(max(r['bulletin'] for r in json.load(open('data/family.json'))))")"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+      # Refresh from the upstream CC0 dataset (daily GitHub Action there),
+      # rebuild the embedded data + page, and report the latest bulletin.
+      - name: Refresh data and rebuild page
         id: fetch
-        continue-on-error: true
-        run: python fetch_bulletins.py
-      - name: Validate fetched data
-        id: validate
-        if: always()
-        run: python scripts/validate_bulletins.py --baseline /tmp/baseline-bulletins.json bulletins.json
-      - name: Upload fetch log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: fetch-errors-log
-          path: fetch_errors.log
-          if-no-files-found: ignore
-      - name: Save new data
-        if: always() && steps.validate.outcome == 'success'
         run: |
-          git config user.name "visa-bot"
-          git config user.email "visa-bot@users.noreply.github.com"
-          # Only bulletins.json is committed.  fetch_errors.log is a
-          # transient diagnostic kept as a workflow artifact, not history.
-          git add bulletins.json
+          python3 update_data.py | tee /tmp/update.log
+          echo "latest=$(grep '^LATEST_BULLETIN=' /tmp/update.log | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+      - name: Validate refreshed data and rebuilt page
+        run: |
+          python3 -m json.tool data/family.json > /dev/null
+          python -m unittest discover -s tests
+      - name: Save new data
+        env:
+          NEW_LATEST: ${{ steps.fetch.outputs.latest }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/family.json index.html
           git diff --cached --quiet || {
             git fetch origin "${{ github.ref_name }}"
             git rebase "origin/${{ github.ref_name }}"
-            git commit -m "Update bulletins"
+            git commit -m "Update visa bulletin data ($NEW_LATEST)"
             git push
           }
-      - name: Alert by GitHub issue
-        if: always() && steps.validate.outcome == 'success' && hashFiles('new_bulletin.txt') != ''
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - name: Alert by GitHub issue on a new bulletin month
+        if: always() && steps.fetch.outcome == 'success' && steps.prev.outputs.latest != steps.fetch.outputs.latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MONTH: ${{ steps.fetch.outputs.latest }}
         run: |
-          month="$(cat new_bulletin.txt)"
-          title="New visa bulletin $month"
+          title="New visa bulletin $MONTH"
           # Avoid spamming duplicate issues for the same month.
           if gh issue list --state open --search "$title in:title" --json number | grep -q .; then
             echo "An alert for '$title' already exists; skipping."
             exit 0
           fi
           gh issue create --title "$title" \
-            --body "@${{ github.repository_owner }} bulletins.json has been updated for $month."
-      - name: Fail if fetching or validation failed
-        if: always() && (steps.fetch.outcome == 'failure' || steps.validate.outcome == 'failure')
-        run: exit 1
+            --body "@${{ github.repository_owner }} the tracker data has been updated for bulletin $MONTH (data/family.json + rebuilt index.html)."

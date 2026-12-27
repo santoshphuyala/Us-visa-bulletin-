@@ -25,20 +25,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      # Gate deployment on the test suite (includes the tracker JS
-      # syntax check) so a broken page is never published.
+      # Gate deployment on the test suite (data consistency, build-is-current,
+      # and a node --check syntax pass over the inline scripts when available)
+      # so a broken or stale page is never published.
       - run: python -m unittest discover -s tests
       - name: Build minimal site directory
         run: |
           mkdir -p _site
           cp index.html _site/index.html
-          cp visa_bulletin_tracker.html _site/visa_bulletin_tracker.html
-          cp bulletins.json _site/bulletins.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          # Publish only the tracker page and its data file, never the
-          # repository source, tests, or logs.
+          # Publish only the self-contained tracker page (data is embedded),
+          # never the repository source, tests, or logs.
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
