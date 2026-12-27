@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visa Bulletin Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f4;--card:#fff;--ink:#14243a;--mute:#5b6b7f;--line:#cdd5de;--acc:#1f4e8c;--ok:#1d7a52;--bad:#b3362c}
+@media(prefers-color-scheme:dark){:root{--bg:#101a28;--card:#182537;--ink:#e6edf5;--mute:#9fb0c4;--line:#31435b;--acc:#7fb0ee;--ok:#5fd0a0;--bad:#ff8a7e}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:14px}h1{font:700 26px Georgia,serif;margin:6px 0}h2{font:700 18px Georgia,serif;margin:0 0 8px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px;max-width:100%}
+button{cursor:pointer;border-color:var(--acc);color:var(--acc)}textarea{width:100%}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0;align-items:center}.scroll{overflow:auto;max-height:340px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:5px;text-align:left;white-space:nowrap}
+.mute{color:var(--mute);font-size:13px}.ok{color:var(--ok)}.bad{color:var(--bad)}#big{font:700 30px Georgia,serif}
+#alert{display:none;border:2px solid var(--bad)}svg{width:100%;height:120px}
+</style></head><body><main>
+<h1>Visa Bulletin Tracker</h1>
+<div class="mute">Data saves automatically in this browser. <span id="saved"></span></div>
+<section id="alert"></section>
+
+<section><h2>My priority date</h2>
+<div class="row"><select id="type"><option value="FAD">Final Action Dates</option><option value="DF">Dates for Filing</option></select>
+<select id="cat"></select><select id="area"></select>
+<label>Priority date <input type="date" id="pd"></label></div>
+<div id="big"></div><div id="summary"></div><svg id="chart" viewBox="0 0 600 120" preserveAspectRatio="none"></svg>
+<div class="row"><button onclick="ai()">Write AI summary</button><input type="password" id="key" placeholder="Anthropic API key (not saved)"></div>
+<div id="aiOut" style="white-space:pre-wrap"></div></section>
+
+<section><h2>Add a monthly bulletin</h2>
+<div class="row"><a href="https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin.html" target="_blank" rel="noopener">Open official bulletins</a></div>
+<div class="row"><input id="src" placeholder="Raw GitHub link to bulletins.json" style="flex:1"><button onclick="sync()">Sync now</button></div>
+<div class="mute">Copy one table (category rows with all five country columns) and paste it below.</div>
+<div class="row"><label>Bulletin month <input type="month" id="bm" min="2015-01"></label><select id="bt"><option value="FAD">Final Action</option><option value="DF">Filing</option></select></div>
+<textarea id="paste" rows="5" placeholder="F1  01SEP17  01SEP17  01SEP17  ..."></textarea>
+<div class="row"><button onclick="parse()">Save pasted table</button><span id="msg"></span></div></section>
+
+<section><h2>Bulletin history</h2><div class="mute" id="cover"></div>
+<div class="row"><button onclick="expJSON()">Back up JSON</button><button onclick="expXL()">Export Excel</button><label>Restore JSON or Excel <input type="file" id="file" accept=".json,.xlsx"></label></div>
+<div class="scroll"><table id="hist"></table></div></section>
+
+<section><h2>Case status</h2>
+<div class="mute">USCIS and NVC block automatic checks from a web page. Check on the official site, then record the result here.</div>
+<div class="row"><input id="cl" placeholder="Label"><input id="cr" placeholder="Receipt or case number"><select id="ca"><option>USCIS</option><option>NVC / Consular</option></select><button onclick="addCase()">Add case</button></div>
+<div id="cases"></div></section>
+
+<section><h2>Reminders</h2>
+<div class="row">Check every <input type="number" id="days" min="1" style="width:70px"> days <button onclick="notifyOn()">Allow notifications</button><button onclick="ics()">Add to calendar</button></div>
+<div class="mute">In-page alerts work only while this file is open. The calendar reminder works even when it is closed.</div></section>
+</main><script>
+const $=id=>document.getElementById(id),KEY='vbt1';
+const CATS=['F1','F2A','F2B','F3','F4','EB1','EB2','EB3','EB3 Other Workers','EB4','Religious Workers','EB5 Unreserved','EB5 Rural','EB5 High Unemployment','EB5 Infrastructure'];
+const AREAS=['All other (incl. Nepal)','China','India','Mexico','Philippines'];
+let S={records:[],cases:[],set:{type:'FAD',cat:'F4',area:AREAS[0],pd:'',days:7,bulletinCheck:0,src:'https://raw.githubusercontent.com/santoshphuyala/Us-visa-bulletin-/main/bulletins.json'}};
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d)S=d}catch(e){$('saved').textContent='Saved data could not be read.'}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));$('saved').textContent='Saved '+new Date().toLocaleTimeString()}catch(e){$('saved').textContent='Auto-save failed. Back up JSON now.'}}
+const MON='JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
+function iso(t){if(t==='C'||t==='U')return t;const y=+t.slice(5);return `${y>60?1900+y:2000+y}-${String(MON.indexOf(t.slice(2,5))+1).padStart(2,'0')}-${t.slice(0,2)}`}
+function category(l){const s=l.toLowerCase();let m=s.match(/^f[1-4][ab]?/);if(m)return m[0].toUpperCase();
+if(/other workers/.test(s))return'EB3 Other Workers';if(/religious/.test(s))return'Religious Workers';
+if(/rural/.test(s))return'EB5 Rural';if(/unemployment/.test(s))return'EB5 High Unemployment';if(/infrastructure/.test(s))return'EB5 Infrastructure';
+if(/unreserved|5th/.test(s))return'EB5 Unreserved';m=s.match(/^([1-4])(st|nd|rd|th)/);return m?'EB'+m[1]:null}
+function put(r){S.records=S.records.filter(x=>!(x.m===r.m&&x.type===r.type&&x.cat===r.cat&&x.area===r.area));S.records.push(r)}
+function parse(){const m=$('bm').value,text=$('paste').value,re=/(?<![\w.])(\d{2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\d{2}|C|U)(?![\w.])/g;
+if(!m||m<'2015-01')return $('msg').textContent='Choose a month from January 2015.';
+let t,end=0,v=[],label='',n=0;while((t=re.exec(text))){if(!v.length)label=text.slice(end,t.index).trim().split('\n').pop().trim();v.push(t[1]);end=re.lastIndex;
+if(v.length===5){const c=category(label);if(c){v.forEach((d,i)=>put({m,type:$('bt').value,cat:c,area:AREAS[i],date:iso(d)}));n++}v=[]}}
+$('msg').textContent=n?`Saved ${n} categories. Check them against the official table.`:'No complete rows found. Include all five country columns.';if(n){$('paste').value='';save();render()}}
+const day=d=>Date.parse(d)/864e5,shift=(m,n)=>{const d=new Date(m+'-15');d.setMonth(d.getMonth()+n);return d.toISOString().slice(0,7)};
+function series(){const s=S.set;return S.records.filter(r=>r.type===s.type&&r.cat===s.cat&&r.area===s.area).sort((a,b)=>a.m.localeCompare(b.m))}
+const isDate=r=>r&&r.date.length>1;
+function move(a,b){if(!b)return'no data saved';if(!isDate(a)||!isDate(b))return`${b.date} to ${a.date}`;const d=day(a.date)-day(b.date);return d>0?`advanced ${d} days`:d<0?`retrogressed ${-d} days`:'no movement'}
+let facts='';
+function analyse(){const a=series(),l=a.at(-1),pd=S.set.pd;$('chart').innerHTML='';
+if(!l){$('big').textContent='No data yet';$('summary').textContent='Add a bulletin below to see movement and forecast.';facts='';return}
+const at=m=>a.find(r=>r.m===m),out=[`Latest bulletin ${l.m}: ${l.date==='C'?'Current':l.date==='U'?'Unavailable':l.date}`,`Previous month: ${move(l,at(shift(l.m,-1)))}`,`Previous year: ${move(l,at(shift(l.m,-12)))}`];
+const cur=pd&&(l.date==='C'||(isDate(l)&&pd<l.date));
+$('big').innerHTML=!pd?'Enter your priority date':cur?'<span class="ok">Your date is current</span>':'<span class="bad">Not yet current</span>';
+const w=a.filter(r=>isDate(r)&&r.m>=shift(l.m,-12)&&r.m<=l.m),f=w[0];
+if(isDate(l)&&w.length>2){const months=(new Date(l.m).getFullYear()-new Date(f.m).getFullYear())*12+new Date(l.m).getMonth()-new Date(f.m).getMonth(),rate=(day(l.date)-day(f.date))/months;
+if(rate>0){const p=n=>new Date((day(l.date)+rate*n)*864e5).toISOString().slice(0,10);out.push(`Forecast (average ${Math.round(rate)} days a month): about ${p(3)} in 3 months, ${p(6)} in 6 months`);
+if(pd&&!cur)out.push(`At that pace, your date may be reached in about ${Math.floor((day(pd)-day(l.date))/rate)+1} months`)}else out.push('Forecast: no net advance in the past year, so no estimate')}else out.push('Forecast: needs at least 3 dated months');
+facts=out.join('\n');$('summary').innerHTML=out.map(x=>`<div>${esc(x)}</div>`).join('')+'<div class="mute">The forecast is a simple trend, not an official prediction.</div>';
+const q=a.filter(isDate);if(q.length>1){const y=q.map(r=>day(r.date)),lo=Math.min(...y),span=Math.max(...y)-lo||1;
+$('chart').innerHTML=`<polyline fill="none" stroke="var(--acc)" stroke-width="3" points="${y.map((v,i)=>`${i*600/(y.length-1)},${110-(v-lo)/span*100}`)}"/>`}}
+async function ai(){const key=$('key').value.trim(),o=$('aiOut');if(!facts)return o.textContent='Add bulletin data first.';
+const prompt=`Summarise this US ${S.set.type} visa bulletin movement for ${S.set.cat}, ${S.set.area}, in 5 plain sentences. Use only these facts and state that any forecast is uncertain:\n${facts}`;
+if(!key){try{await navigator.clipboard.writeText(prompt);o.textContent='Prompt copied. Paste it into Claude.'}catch(e){o.textContent=prompt}return}
+o.textContent='Writing…';try{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:2000,messages:[{role:'user',content:prompt}]})});
+const j=await r.json();if(!r.ok)throw Error(j.error?.message);o.textContent=j.content.filter(c=>c.type==='text').map(c=>c.text).join('')}catch(e){o.textContent='AI summary failed: '+e.message}}
+function addCase(){const r=$('cr').value.trim();if(!r)return;S.cases.push({id:Date.now(),label:$('cl').value,receipt:r,agency:$('ca').value,history:[],checked:0});$('cl').value=$('cr').value='';save();render()}
+function openCase(i){const c=S.cases[i];navigator.clipboard?.writeText(c.receipt).catch(()=>{});window.open(c.agency==='USCIS'?'https://egov.uscis.gov/':'https://ceac.state.gov/CEACStatTracker/Status.aspx','_blank')}
+function update(i){const c=S.cases[i],v=$('st'+i).value.trim();if(!v)return;const old=c.history.at(-1)?.status;c.checked=Date.now();c.history.push({time:new Date().toISOString(),status:v});save();render();if(old&&old!==v)tell('Case status changed: '+(c.label||c.receipt))}
+function delCase(i){if(confirm('Delete this case and its history?')){S.cases.splice(i,1);save();render()}}
+function tell(t){$('alert').style.display='block';$('alert').textContent=t;if(window.Notification&&Notification.permission==='granted')new Notification(t)}
+function notifyOn(){window.Notification?Notification.requestPermission():alert('This browser does not support notifications.')}
+function due(){const lim=Date.now()-S.set.days*864e5,n=S.cases.filter(c=>c.checked<lim).length,b=S.set.bulletinCheck<lim,last=S.records.map(r=>r.m).sort().at(-1),next=shift(new Date().toISOString().slice(0,7),1);
+const t=[];if(n)t.push(`${n} case(s) due for a status check.`);if(b&&(!last||last<next))t.push('Check whether a new bulletin is out.');if(t.length){tell(t.join(' '));S.set.bulletinCheck=Date.now();save()}}
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
+const today=()=>new Date().toISOString().slice(0,10);
+function expJSON(){dl(`visa-backup-${today()}.json`,JSON.stringify(S,null,1),'application/json')}
+function expXL(){if(!window.XLSX)return alert('Excel export needs an internet connection.');const wb=XLSX.utils.book_new(),add=(n,d)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(d),n);
+add('Records',[...S.records].sort((a,b)=>a.m.localeCompare(b.m)));const t={};S.records.forEach(r=>{const k=r.m+r.type+r.cat;(t[k]??={Month:r.m,Chart:r.type,Category:r.cat})[r.area]=r.date});add('Table',Object.values(t).sort((a,b)=>a.Month.localeCompare(b.Month)));
+add('Cases',S.cases.flatMap(c=>(c.history.length?c.history:[{}]).map(h=>({label:c.label,receipt:c.receipt,agency:c.agency,time:h.time,status:h.status}))));XLSX.writeFile(wb,`visa-bulletin-${today()}.xlsx`)}
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.name.endsWith('.json')){const d=JSON.parse(await f.text());d.records.forEach(put);d.cases.forEach(c=>{if(!S.cases.some(x=>x.id===c.id))S.cases.push(c)})}else{const wb=XLSX.read(await f.arrayBuffer());XLSX.utils.sheet_to_json(wb.Sheets.Records).forEach(r=>put({m:String(r.m),type:r.type,cat:r.cat,area:r.area,date:String(r.date)}))}save();render();tell('Restore complete.')}catch(x){tell('Could not restore this file. Use a backup made by this tracker.')}e.target.value=''};
+function render(){analyse();const have=new Set(S.records.map(r=>r.m));let miss=[],end=new Date().toISOString().slice(0,7);for(let m='2015-01';m<=end;m=shift(m,1))if(!have.has(m))miss.push(m);
+$('cover').textContent=`${have.size} months saved. ${miss.length} missing since 2015-01${miss.length?', starting '+miss[0]:''}.`;
+$('hist').innerHTML='<tr><th>Month<th>Date<th>Change</tr>'+series().map((r,i,a)=>`<tr><td>${esc(r.m)}<td>${esc(r.date)}<td>${i?esc(move(r,a[i-1])):''}</tr>`).reverse().join('');
+$('cases').innerHTML=S.cases.map((c,i)=>`<hr><b>${esc(c.label)}</b> ${esc(c.receipt)} (${esc(c.agency)})<div class="row"><button onclick="openCase(${i})">Copy number and open site</button><input id="st${i}" placeholder="Status you saw"><button onclick="update(${i})">Save status</button><button onclick="delCase(${i})">Delete</button></div>${c.history.slice().reverse().map(h=>`<div class="mute">${esc(String(h.time).slice(0,10))}: ${esc(h.status)}</div>`).join('')}`).join('')}
+function ics(){const d=today().replace(/-/g,'');dl('visa-check.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//VisaTracker//EN','BEGIN:VEVENT','UID:visa-check@tracker','DTSTAMP:'+d+'T000000Z','DTSTART;VALUE=DATE:'+d,'RRULE:FREQ=DAILY;INTERVAL='+S.set.days,'SUMMARY:Check visa bulletin and case status','END:VEVENT','END:VCALENDAR'].join('\r\n'),'text/calendar')}
+$('cat').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');$('area').innerHTML=AREAS.map(c=>`<option>${c}</option>`).join('');
+['type','cat','area','pd','days'].forEach(k=>{$(k).value=S.set[k];$(k).onchange=()=>{S.set[k]=k==='days'?Math.max(1,+$(k).value||7):$(k).value;$('aiOut').textContent='';save();render()}});
+async function sync(){const u=$('src').value.trim();if(!u)return;S.set.src=u;save();try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json(),before=S.records.map(x=>x.m).sort().at(-1);d.records.forEach(put);save();render();const now=S.records.map(x=>x.m).sort().at(-1);if(before&&now>before)tell('New visa bulletin loaded: '+now);$('msg').textContent='Synced to '+now}catch(e){$('msg').textContent='Sync failed. Check the link and your connection.'}}
+$('src').value=S.set.src||'';render();sync().then(due);setInterval(()=>sync().then(due),36e5);
+</script></body></html>
