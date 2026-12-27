@@ -11,9 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Fetch the branch history so we can rebase before pushing.
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install requests==2.32.3 beautifulsoup4==4.12.3
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests
       - run: python fetch_bulletins.py
       - name: Save new data
         if: always()
@@ -22,8 +26,22 @@ jobs:
           git config user.name "visa-bot"
           git config user.email "visa-bot@users.noreply.github.com"
           git add bulletins.json
-          git diff --cached --quiet || (git commit -m "Update bulletins" && git push)
+          git diff --cached --quiet || {
+            git fetch origin "${{ github.ref_name }}" || true
+            git rebase "origin/${{ github.ref_name }}" || true
+            git commit -m "Update bulletins"
+            git push
+          }
       - name: Alert by GitHub issue
         if: always() && hashFiles('new_bulletin.txt') != ''
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh issue create --title "New visa bulletin $(cat new_bulletin.txt)" --body "@${{ github.repository_owner }} bulletins.json has been updated."
+        run: |
+          month="$(cat new_bulletin.txt)"
+          title="New visa bulletin $month"
+          # Avoid spamming duplicate issues for the same month.
+          if gh issue list --state open --search "$title" --json number | grep -q .; then
+            echo "An alert for '$title' already exists; skipping."
+            exit 0
+          fi
+          gh issue create --title "$title" \
+            --body "@${{ github.repository_owner }} bulletins.json has been updated for $month."
