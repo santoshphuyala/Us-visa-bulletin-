@@ -3,8 +3,8 @@
 <title>Visa Bulletin Tracker</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <style>
-:root{color-scheme:light dark;--bg:#eef1f4;--card:#fff;--ink:#14243a;--mute:#5b6b7f;--line:#cdd5de;--acc:#1f4e8c;--ok:#1d7a52;--bad:#b3362c;--warn:#b8860b;--info:#1e6fa8}
-@media(prefers-color-scheme:dark){:root{--bg:#101a28;--card:#182537;--ink:#e6edf5;--mute:#9fb0c4;--line:#31435b;--acc:#7fb0ee;--ok:#5fd0a0;--bad:#ff8a7e;--warn:#e0b341;--info:#5fa8d8}}
+:root{color-scheme:light dark;--bg:#eef1f4;--card:#fff;--ink:#14243a;--mute:#5b6b7f;--line:#cdd5de;--acc:#1f4e8c;--ok:#1d7a52;--bad:#b3362c;--warn:#b8860b;--info:#1e6fa8;--f4:#7c3aed}
+@media(prefers-color-scheme:dark){:root{--bg:#101a28;--card:#182537;--ink:#e6edf5;--mute:#9fb0c4;--line:#31435b;--acc:#7fb0ee;--ok:#5fd0a0;--bad:#ff8a7e;--warn:#e0b341;--info:#5fa8d8;--f4:#b794f6}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
 main{max-width:960px;margin:auto;padding:14px}h1{font:700 26px Georgia,serif;margin:6px 0}h2{font:700 18px Georgia,serif;margin:0 0 8px}h3{font:600 14px Georgia,serif;margin:10px 0 6px;color:var(--mute)}
 section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0}
@@ -16,16 +16,55 @@ table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px
 #big{font:700 30px Georgia,serif}#alert{display:none;border:2px solid var(--bad)}
 svg{width:100%;height:120px}svg.trend{height:180px}svg.bar{height:160px}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.grid2{grid-template-columns:1fr}}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}@media(max-width:640px){.grid3{grid-template-columns:1fr}}
 .badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
 .badge.c{background:rgba(29,122,82,.15);color:var(--ok)}.badge.u{background:rgba(179,54,44,.15);color:var(--bad)}.badge.d{background:rgba(30,111,168,.15);color:var(--info)}
 .stat-card{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;text-align:center}.stat-card .v{font:700 22px Georgia,serif;color:var(--acc)}.stat-card .l{font-size:11px;color:var(--mute);text-transform:uppercase}
 .lang-switch{float:right;font-size:13px}.lang-switch select{padding:3px 6px;font-size:13px}
+.f4-highlight{border-left:3px solid var(--f4);padding-left:10px;margin:8px 0;background:rgba(124,58,237,.04);border-radius:0 6px 6px 0}
+.guide-box{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;margin:8px 0}
+.guide-box ol{margin:6px 0 0 18px;padding:0}.guide-box li{margin:4px 0}
+.forecast-date{display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 12px;margin:4px 4px 0 0;text-align:center}
+.forecast-date .lbl{font-size:11px;color:var(--mute);text-transform:uppercase}.forecast-date .val{font:700 16px Georgia,serif;color:var(--acc)}
+.search-input{font-size:14px;padding:8px 12px;width:100%;max-width:280px}
 </style></head><body><main>
 <h1>Visa Bulletin Tracker<span class="lang-switch"><select id="lang" onchange="setLang(this.value)"><option value="en">EN</option><option value="es">ES</option><option value="ne">NE</option></select></span></h1>
 <div class="mute"><span id="t_saved"></span></div>
 <section id="alert"></section>
 
-<!-- Priority Date + AI Assistant (enhanced) -->
+<!-- ===== Latest Bulletin Search & F4 Analysis ===== -->
+<section style="border-color:var(--f4)">
+<h2 id="t_search">Latest Bulletin Search</h2>
+<div class="mute" id="t_search_sub">Searches synced data for the most recent visa bulletin and shows F4 status across all areas.</div>
+<div class="row">
+<input id="searchMonth" class="search-input" placeholder="Search bulletin month (e.g. 2026-12)" oninput="onSearchInput()" list="monthList">
+<datalist id="monthList"></datalist>
+<button onclick="searchBulletin()" id="t_search_btn">Search</button>
+<select id="searchType"><option value="FAD">Final Action Dates</option><option value="DF">Dates for Filing</option></select>
+</div>
+<div id="searchResult" style="margin-top:10px"></div>
+
+<!-- F4 Status -->
+<h3 id="t_f4">F4 Status — All Chargeability Areas</h3>
+<div class="f4-highlight">
+<div id="f4Table"></div>
+</div>
+
+<!-- Forecast Dates -->
+<h3 id="t_forecast">Forecast Dates</h3>
+<div class="mute" id="t_forecast_sub">Projected cutoff dates based on recent movement rate. These are estimates, not guarantees.</div>
+<div id="forecastDates" style="margin-top:8px"></div>
+
+<!-- Guide -->
+<h3 id="t_guide">Guide</h3>
+<div class="guide-box" id="guideBox"></div>
+
+<!-- AI Analysis for F4 -->
+<div class="row"><button onclick="aiF4()" id="t_ai_f4_btn" style="border-color:var(--f4);color:var(--f4)">AI Analysis — F4</button><input type="password" id="keyF4" placeholder="Anthropic API key (not saved)" style="flex:1"></div>
+<div id="aiF4Out" style="white-space:pre-wrap;margin-top:8px"></div>
+</section>
+
+<!-- Priority Date + AI Assistant ===== -->
 <section><h2 id="t_priority">My priority date</h2>
 <div class="row"><select id="type"><option value="FAD">Final Action Dates</option><option value="DF">Dates for Filing</option></select>
 <select id="cat"></select><select id="area"></select>
@@ -45,7 +84,7 @@ svg{width:100%;height:120px}svg.trend{height:180px}svg.bar{height:160px}
 
 <!-- Processing Time Trends -->
 <section><h2 id="t_proc">Processing time trends</h2>
-<div class="mute" id="t_proc_sub">Average wait time (months from earliest record to latest) by category, from your synced data.</div>
+<div class="mute" id="t_proc_sub">Average wait time (months from earliest to latest record) by category, from your synced data.</div>
 <div class="scroll"><table id="proc"></table></div></section>
 
 <!-- Status Explorer -->
@@ -113,6 +152,9 @@ let facts='';
 // ===== Multi-language =====
 const I18N={
 en:{saved:'Data saves automatically.',saveFail:'Auto-save failed. Back up JSON now.',priority:'My priority date',pd_label:'Priority date',
+search:'Latest Bulletin Search',search_sub:'Searches synced data for the most recent visa bulletin and shows F4 status across all areas.',
+search_btn:'Search',f4:'F4 Status — All Chargeability Areas',forecast:'Forecast Dates',forecast_sub:'Projected cutoff dates based on recent movement rate. These are estimates, not guarantees.',
+guide:'Guide',ai_f4:'AI Analysis — F4',
 trend:'Bulletin movement trend',rank:'Position in line',compare:'Compare with similar cases',compare_sub:'See how all categories are moving for your selected area and chart type.',
 proc:'Processing time trends',proc_sub:'Average wait time (months from earliest to latest record) by category, from your synced data.',
 status:'Status explorer',status_sub:'Distribution of Current (C), Unavailable (U), and dated values across all categories.',
@@ -123,7 +165,7 @@ addcase:'Add case',notes:'Community notes',notes_sub:'Share updates and notes ab
 addnote:'Add note',reminders:'Reminders',check_every:'Check every',days:'days',notify:'Allow notifications',ics:'Add to calendar',rem_sub:'In-page alerts work only while this file is open. The calendar reminder works even when it is closed.',
 ai_btn:'Write AI summary',noDataYet:'No data yet',addBulletin:'Add a bulletin below to see movement and forecast.',
 latest:'Latest bulletin',prevMonth:'Previous month',prevYear:'Previous year',enterPD:'Enter your priority date',
-current:'Your date is current',notYet:'Not yet current',forecast:'Forecast (average',daysMonth:'days a month):',
+current:'Your date is current',notYet:'Not yet current',forecast2:'Forecast (average',daysMonth:'days a month):',
 in3m:'in 3 months',in6m:'in 6 months',mayReach:'At that pace, your date may be reached in about',months:'months',
 noNetAdvance:'Forecast: no net advance in the past year, so no estimate',needsData:'Forecast: needs at least 3 dated months',
 uncertain:'The forecast is a simple trend, not an official prediction.',
@@ -135,8 +177,23 @@ restoreDone:'Restore complete.',restoreFail:'Could not restore this file. Use a 
 caseChanged:'Case status changed: ',delConfirm:'Delete this case and its history?',dueCases:'case(s) due for a status check.',
 newBulletin:'New visa bulletin loaded: ',checkBulletin:'Check whether a new bulletin is out.',
 status_c:'Current',status_u:'Unavailable',status_d:'Dated',total:'Total',months_data:'months of data',
-noNotes:'No notes yet. Add your first note above.',delNote:'Delete'},
+noNotes:'No notes yet. Add your first note above.',delNote:'Delete',
+search_no_data:'No bulletin data found. Sync data first.',search_found:'Found bulletin',search_month:'Month',
+search_categories:'categories tracked',search_latest:'Most recent:',f4_no_data:'No F4 data for this bulletin.',
+f4_area:'Area',f4_date:'F4 Date',f4_prev:'Prev month',forecast_none:'Insufficient data for forecast.',
+forecast_3m:'3 months',forecast_6m:'6 months',forecast_12m:'12 months',forecast_rate:'Rate:',forecast_per_mo:'per month',
+guide_title:'What to do next',guide_1:'Check the official visa bulletin at travel.state.gov each month for the latest F4 cutoff dates.',
+guide_2:'Compare the F4 cutoff for your chargeability area with your priority date to see if you are current or waiting.',
+guide_3:'If the cutoff is advancing, monitor the trend — your priority date may become current sooner than expected.',
+guide_4:'If the cutoff retrogresses, do not panic — retrogressions are temporary and the cutoff typically advances again over time.',
+guide_5:'When your priority date becomes current, you can file your adjustment of status (I-485) or consular processing application.',
+guide_6:'Use the AI Analysis above for a personalized explanation of your F4 situation and what to expect.',
+ai_f4_no_data:'Add F4 bulletin data first.',ai_f4_prompt:'You are a visa bulletin expert specializing in F4 (Brothers and Sisters of Adult U.S. Citizens) preference cases. Analyze the following F4 visa bulletin data and provide: (1) current F4 cutoff for each chargeability area, (2) month-over-month movement, (3) forecast dates for when the cutoff may reach key milestones, (4) a practical guide for the applicant based on their situation, (5) important caveats. Use only these facts and state that predictions are uncertain.\n\n',
+ai_f4_failed:'AI analysis failed: '},
 es:{saved:'Los datos se guardan automáticamente.',saveFail:'Guardado automático falló. Haz una copia de JSON ahora.',priority:'Mi fecha de prioridad',pd_label:'Fecha de prioridad',
+search:'Búsqueda de boletín más reciente',search_sub:'Busca en los datos sincronizados el boletín de visas más reciente y muestra el estado de F4 en todas las áreas.',
+search_btn:'Buscar',f4:'Estado de F4 — Todas las áreas de carga',forecast:'Fechas de pronóstico',forecast_sub:'Fechas de corte proyectadas según la tasa de movimiento reciente. Son estimaciones, no garantías.',
+guide:'Guía',ai_f4:'Análisis de IA — F4',
 trend:'Tendencia de movimiento del boletín',rank:'Posición en la fila',compare:'Comparar con casos similares',compare_sub:'Ve cómo se mueven todas las categorías para tu área y tipo de tabla seleccionados.',
 proc:'Tendencias de tiempo de procesamiento',proc_sub:'Tiempo de espera promedio (meses desde el registro más antiguo al más reciente) por categoría, de tus datos sincronizados.',
 status:'Explorador de estado',status_sub:'Distribución de Actual (C), No disponible (U) y valores con fecha en todas las categorías.',
@@ -147,7 +204,7 @@ addcase:'Añadir caso',notes:'Notas de la comunidad',notes_sub:'Comparte actuali
 addnote:'Añadir nota',reminders:'Recordatorios',check_every:'Verificar cada',days:'días',notify:'Permitir notificaciones',ics:'Añadir al calendario',rem_sub:'Las alertas en página funcionan solo mientras este archivo esté abierto. El recordatorio del calendario funciona incluso cuando está cerrado.',
 ai_btn:'Escribir resumen de IA',noDataYet:'Sin datos aún',addBulletin:'Añade un boletín abajo para ver el movimiento y el pronóstico.',
 latest:'Boletín más reciente',prevMonth:'Mes anterior',prevYear:'Año anterior',enterPD:'Introduce tu fecha de prioridad',
-current:'Tu fecha está al día',notYet:'No está al día aún',forecast:'Pronóstico (promedio',daysMonth:'días por mes):',
+current:'Tu fecha está al día',notYet:'No está al día aún',forecast2:'Pronóstico (promedio',daysMonth:'días por mes):',
 in3m:'en 3 meses',in6m:'en 6 meses',mayReach:'A ese ritmo, tu fecha podría alcanzarse en aproximadamente',months:'meses',
 noNetAdvance:'Pronóstico: no hay avance neto en el último año, sin estimación',needsData:'Pronóstico: necesita al menos 3 meses con fechas',
 uncertain:'El pronóstico es una tendencia simple, no una predicción oficial.',
@@ -159,9 +216,24 @@ restoreDone:'Restauración completa.',restoreFail:'No se pudo restaurar este arc
 caseChanged:'El estado del caso cambió: ',delConfirm:'¿Eliminar este caso y su historial?',dueCases:'caso(s) vencido para verificación.',
 newBulletin:'Nuevo boletín de visas cargado: ',checkBulletin:'Verifica si hay un boletín nuevo.',
 status_c:'Actual',status_u:'No disponible',status_d:'Con fecha',total:'Total',months_data:'meses de datos',
-noNotes:'Aún no hay notas. Añade tu primera nota arriba.',delNote:'Eliminar'},
+noNotes:'Aún no hay notas. Añade tu primera nota arriba.',delNote:'Eliminar',
+search_no_data:'No se encontraron datos de boletín. Sincroniza datos primero.',search_found:'Boletín encontrado',search_month:'Mes',
+search_categories:'categorías registradas',search_latest:'Más reciente:',f4_no_data:'No hay datos de F4 para este boletín.',
+f4_area:'Área',f4_date:'Fecha F4',f4_prev:'Mes anterior',forecast_none:'Datos insuficientes para pronóstico.',
+forecast_3m:'3 meses',forecast_6m:'6 meses',forecast_12m:'12 meses',forecast_rate:'Tasa:',forecast_per_mo:'por mes',
+guide_title:'Qué hacer a continuación',guide_1:'Consulta el boletín oficial de visas en travel.state.gov cada mes para las fechas de corte de F4 más recientes.',
+guide_2:'Compara la fecha de corte de F4 de tu área de carga con tu fecha de prioridad para ver si estás al día o esperando.',
+guide_3:'Si la fecha de corte avanza, monitorea la tendencia — tu fecha de prioridad podría quedar al día antes de lo esperado.',
+guide_4:'Si la fecha de corte retrocede, no te preocupes — los retrocesos son temporales y la fecha suele avanzar de nuevo con el tiempo.',
+guide_5:'Cuando tu fecha de prioridad quede al día, puedes presentar tu solicitud de ajuste de estado (I-485) o procesamiento consular.',
+guide_6:'Usa el Análisis de IA arriba para una explicación personalizada de tu situación F4 y qué esperar.',
+ai_f4_no_data:'Añade datos de boletín F4 primero.',ai_f4_prompt:'Eres un experto en boletines de visas especializado en casos de preferencia F4 (Hermanos y Hermanas de Ciudadanos Estadounidenses Adultos). Analiza los siguientes datos del boletín F4 y proporciona: (1) fecha de corte actual de F4 para cada área de carga, (2) movimiento mes a mes, (3) fechas de pronóstico para cuándo la fecha de corte podría alcanzar hitos clave, (4) una guía práctica para el solicitante según su situación, (5) advertencias importantes. Usa solo estos datos y declara que los pronósticos son inciertos.\n\n',
+ai_f4_failed:'Análisis de IA falló: '},
 ne:{saved:'डिटा एकदम स्वचालित रूपमा保存 हुन्छ।',saveFail:'स्वचालित सञ्चय असफल भयो। فورًا JSON backup लिनुहोस्।',priority:'मेरो प्राथमिकता दिन',pd_label:'प्राथमिकता दिन',
-trend:'बुलेटिन 움직हरूको เทรन्ड',rank:'लाइनमा अवस्थिति',compare:'समान केसहरूसँग तुलना',compare_sub:' तपाईंले छनौट गरेको क्षेत्र र चार्ट प्रकारको लागि सबै वर्गीकरणहरू कसरी移动 हुन्छन् हेर्नुहोस्।',
+search:'नवीनतम बुलेटिन खोज',search_sub:'sync data मा recent visa bulletin खोज्छ र सबै क्षेत्रमा F4 status देखाउँछ।',
+search_btn:'खोज्नुहोस्',f4:'F4 status — सबै chargeability क्षेत्र',forecast:'forecast मितिहरू',forecast_sub:'recent movement rate मा आधारित projected cutoff मितिहरू। यी अनुमान हुन्, ग्यारान्टी होइनन्।',
+guide:'guide',ai_f4:'AI analysis — F4',
+trend:'बुलेटिन movement เทรन्ड',rank:'लाइनमा अवस्थिति',compare:'समान केसहरूसँग तुलना',compare_sub:' तपाईंले छनौट गरेको क्षेत्र र चार्ट प्रकारको लागि सबै वर्गीकरणहरू कसरी移动 हुन्छन् हेर्नुहोस्।',
 proc:'प्रोसेसिङ समय เทรन्ड',proc_sub:'वर्गीकरण अनुसार औसत पर्खाइ समय (पुरानाରێक्orden नवीनतम सम्मको महिनाहरू), तपाईंको sync dataबाट।',
 status:'स्टेटलस एक्सप्लोरर',status_sub:'Current (C), Unavailable (U), र dated values को वितरण सबै वर्गीकरणहरूमा।',
 add:'मासिक बुलेटिन新增 गर्नुहोस्',official:'अनलाइन बुलेटिनहरूเปิด गर्नुहोस्',sync:'अभी sync गर्नुहोस्',paste_sub:'एक टेबल कपी (सत्र category rows with पायँ g column) र तल paste गर्नुहोस्।',
@@ -171,7 +243,7 @@ addcase:'केस新增 गर्नुहोस्',notes:'कम्युन�
 addnote:'नोट新增 गर्नुहोस्',reminders:'reminders',check_every:'Check गर्नुहोस् प्रत्येक',days:'days',notify:'notifications allow गर्नुहोस्',ics:'calendar मा add गर्नुहोस्',rem_sub:'in-page alerts仅 जब यो फाइल खुला हुन्छ। calendar reminder जब यो बन्द हुन्छ तब पनि काम गर्छ।',
 ai_btn:'AI summary लेख्नुहोस्',noDataYet:'अभी कुनै data छैन',addBulletin:'movement र forecast हेर्न तल एक बुलेटिन新增 गर्नुहोस्।',
 latest:'नवीनतम बुलेटिन',prevMonth:'परिछेदी महिना',prevYear:'परिछेदी वर्ष',enterPD:'तपाईंको प्राथमिकता दिन लगइन गर्नुहोस्',
-current:'तपाईंको दिन current छ',notYet:'अभी current छैन',forecast:'forecast (average',daysMonth:'days per month):',
+current:'तपाईंको दिन current छ',notYet:'अभी current छैन',forecast2:'forecast (average',daysMonth:'days per month):',
 in3m:'3 महिनामा',in6m:'6 महिनामा',mayReach:'यस गतिमा, तपाईंको दिन लगभग',months:'months' मा पहुँचिन्छ',
 noNetAdvance:'forecast: past year मा net advance छैन, कभि estimate छैन',needsData:'forecast:至少 3 dated months को आवश्यकता छ',
 uncertain:'यो forecast एक सरल trend हो, आधिकारिक prediction होइन।',
@@ -183,21 +255,208 @@ restoreDone:'restore complete।',restoreFail:'यस फाइल restore ग�
 caseChanged:'case status परिवर्तन भयो: ',delConfirm:'यो case र यसको history  हटाउनुहोस्?',dueCases:'case(s) status check को लागि due।',
 newBulletin:'new visa bulletin loaded: ',checkBulletin:' कुनै नयाँ बुलेटिन आएको जाँच्नुहोस्।',
 status_c:'Current',status_u:'Unavailable',status_d:'Dated',total:'Total',months_data:'months data',
-noNotes:'अभी कुनै notes छैन।  oben आफ्नो पहिलो नोट新增 गर्नुहोस्।',delNote:'हटाउनुहोस्'}
+noNotes:'अभी कुनै notes छैन।  oben आफ्नो पहिलो नोट新增 गर्नुहोस्।',delNote:'हटाउनुहोस्',
+search_no_data:'कुनै बुलेटिन data मिलेको छैन। पहिले sync गर्नुहोस्।',search_found:'बुलेटिन मिलेको छ',search_month:'महिना',
+search_categories:'categories tracked',search_latest:'नवीनतम:',f4_no_data:'यस बुलेटिनको F4 data छैन।',
+f4_area:'क्षेत्र',f4_date:'F4 date',f4_prev:'परिछेदी महिना',forecast_none:'forecast को लागि data अपर्याप्त।',
+forecast_3m:'3 महिना',forecast_6m:'6 महिना',forecast_12m:'१२ महिना',forecast_rate:'rate:',forecast_per_mo:'per month',
+guide_title:'अन्यत्र के गर्ने',guide_1:'travel.state.gov मा प्रत्येक महिना आधिकारिक visa bulletin मा F4 cutoff मितिहरू जाँच्नुहोस्।',
+guide_2:'तपाईंको chargeability क्षेत्रको F4 cutoff लाई तपाईंको प्राथमिकता दिनसँग तुलना गर्नुहोस् ताकि तपाईंले थाहा पाउनुहोस् current छ कि पर्खिरहेको छ।',
+guide_3:'cutoff advance गर्दैछ भने, เทรन्ड निगरानी राख्नुहोस् — तपाईंको प्राथमिकता दिन预期 भन्दा पहिले current हुन सक्छ।',
+guide_4:'cutoff retrogress भयो भने, panic नगर्नुहोस् — retrogression अस्थायी हुन्छ र cutoff通常 समयसँग अगाडि बढ्छ।',
+guide_5:'तपाईंको प्राथमिकता दिन current भएपछि, adjustment of status (I-485) वा consular processing application文件 गर्न सक्नुहुन्छ।',
+guide_6:'तपाईंको F4 situation र के आशा गर्ने भन्ने बारेमा व्यक्तिगत pancha explanirationको लागि上文 AI analysis प्रयोग गर्नुहोस्।',
+ai_f4_no_data:'पहिले F4 bulletin data新增 गर्नुहोस्।',ai_f4_prompt:'तपाईं F4 (adult US citizen द्वितीय वर्गीकरण) preference cases मा विशेषized visa bulletin expert हुनुहुन्छ। निम्न F4 visa bulletin data विश्लेषण गर्नुहोस् र प्रदान गर्नुहोस्: (1) प्रत्येक chargeability क्षेत्रको वर्तमान F4 cutoff, (2) महिना-प्रतिमहिना movement, (3) cutoff key milestones मा पहुँच्न forecast मितिहरू, (4) applicant को situation अनुसार practical guide, (5) महत्त्वपूर्ण caveats। यी तथ्यहरू मात्र प्रयोग गर्नुहोस् र forecast अनिश्चित भन्नुहोस्।\n\n',
+ai_f4_failed:'AI analysis असफल भयो: '}
 };
 let T=I18N.en;
 function setLang(l){S.set.lang=l;document.documentElement.lang=l;T=I18N[l];applyLang()}
 function applyLang(){
-const map={t_saved:T.saved,t_priority:T.priority,t_pd_label:T.pd_label,t_trend:T.trend,t_rank:T.rank,
-t_compare:T.compare,t_compare_sub:T.compare_sub,t_proc:T.proc,t_proc_sub:T.proc_sub,t_status:T.status,t_status_sub:T.status_sub,
+const map={t_saved:T.saved,t_priority:T.priority,t_pd_label:T.pd_label,t_search:T.search,t_search_sub:T.search_sub,t_search_btn:T.search_btn,
+t_f4:T.f4,t_forecast:T.forecast,t_forecast_sub:T.forecast_sub,t_guide:T.guide,t_ai_f4_btn:T.ai_f4,
+t_trend:T.trend,t_rank:T.rank,t_compare:T.compare,t_compare_sub:T.compare_sub,t_proc:T.proc,t_proc_sub:T.proc_sub,t_status:T.status,t_status_sub:T.status_sub,
 t_add:T.add,t_official:T.official,t_sync:T.sync,t_paste_sub:T.paste_sub,t_bm_label:T.bm_label,t_parse:T.parse,
 t_hist:T.hist,t_expjson:T.expjson,t_expxl:T.expxl,t_restore:T.restore,t_cases:T.cases,t_cases_sub:T.cases_sub,
 t_addcase:T.addcase,t_notes:T.notes,t_notes_sub:T.notes_sub,t_addnote:T.addnote,t_reminders:T.reminders,
 t_check_every:T.check_every,t_days:T.days,t_notify:T.notify,t_ics:T.ics,t_rem_sub:T.rem_sub,t_ai_btn:T.ai_btn};
 for(const[k,v]of Object.entries(map))$('k'in{})||($(k)&&($(k).textContent=v));
-document.querySelectorAll('button').forEach(b=>{const t=b.textContent;Object.values(T).forEach(v=>{if(v===t)return;});});
 $('lang').value=l||S.set.lang||'en';render();
 }
+
+// ===== Latest Bulletin Search =====
+let searchMonth=null;
+function getAllMonths(){return[...new Set(S.records.map(r=>r.m))].sort().reverse();}
+function onSearchInput(){
+const val=$('searchMonth').value.trim();
+if(val){searchMonth=val;}
+else{const months=getAllMonths();searchMonth=months[0]||null;}
+renderSearch();
+}
+function searchBulletin(){
+const val=$('searchMonth').value.trim();
+if(val)searchMonth=val;
+else{const months=getAllMonths();searchMonth=months[0]||null;}
+renderSearch();
+}
+
+function renderSearch(){
+const months=getAllMonths();
+// Update datalist
+$('monthList').innerHTML=months.map(m=>`<option value="${m}">`).join('');
+
+if(!S.records.length){
+$('searchResult').innerHTML=`<div class="mute">${T.search_no_data}</div>`;
+$('f4Table').innerHTML='';$('forecastDates').innerHTML='';$('guideBox').innerHTML='';
+return;
+}
+if(!searchMonth){searchMonth=months[0];$('searchMonth').value=searchMonth;}
+if(!months.includes(searchMonth)){searchMonth=months[0];$('searchMonth').value=searchMonth;}
+
+const stype=$('searchType').value;
+const monthRecords=S.records.filter(r=>r.m===searchMonth&&r.type===stype);
+const catsInMonth=new Set(monthRecords.map(r=>r.cat));
+
+$('searchResult').innerHTML=`
+<div class="row">
+<div class="stat-card" style="flex:1"><div class="v">${esc(searchMonth)}</div><div class="l">${T.search_month}</div></div>
+<div class="stat-card" style="flex:1"><div class="v">${catsInMonth.size}</div><div class="l">${T.search_categories}</div></div>
+<div class="stat-card" style="flex:1"><div class="v">${months[0]}</div><div class="l">${T.search_latest}</div></div>
+</div>`;
+
+renderF4(searchMonth,stype);
+renderForecast(searchMonth,stype);
+renderGuide(searchMonth,stype);
+}
+
+function renderF4(month,stype){
+const f4Records=S.records.filter(r=>r.m===month&&r.type===stype&&r.cat==='F4');
+if(!f4Records.length){$('f4Table').innerHTML=`<div class="mute">${T.f4_no_data}</div>`;return;}
+
+// Get previous month for comparison
+const months=getAllMonths();
+const prevIdx=months.indexOf(month)+1;
+const prevMonth=prevIdx<months.length?months[prevIdx]:null;
+const prevRecords=S.records.filter(r=>r.m===prevMonth&&r.type===stype&&r.cat==='F4');
+
+let rows='<table><tr><th>'+T.f4_area+'</th><th>'+T.f4_date+'</th><th>'+T.f4_prev+'</th></tr>';
+AREAS.forEach(area=>{
+const rec=f4Records.find(r=>r.area===area);
+const prev=prevRecords.find(r=>r.area===area);
+const d=rec?rec.date:'—';
+const move_str=rec&&prev?move(rec,prev):'—';
+const cls=d==='C'?'c':d==='U'?'u':'d';
+rows+=`<tr><td><b>${esc(area)}</b></td><td>${d==='C'?'<span class="badge c">C (current)</span>':d==='U'?'<span class="badge u">U (unavailable)</span>':`<span class="badge d">${esc(d)}</span>`}</td><td>${move_str}</td></tr>`;
+});
+$('f4Table').innerHTML=rows+'</table>';
+}
+
+function renderForecast(month,stype){
+// Get F4 history for forecast
+const f4Hist=S.records.filter(r=>r.type===stype&&r.cat==='F4'&&r.area===AREAS[0]&&isDate(r)).sort((a,b)=>a.m.localeCompare(b.m));
+// Also try all areas
+if(!f4Hist.length){
+for(const area of AREAS){
+const h=S.records.filter(r=>r.type===stype&&r.cat==='F4'&&r.area===area&&isDate(r)).sort((a,b)=>a.m.localeCompare(b.m));
+if(h.length)f4Hist=h;
+}
+}
+
+const latest=f4Hist.at(-1);
+if(!latest||f4Hist.length<2){
+$('forecastDates').innerHTML=`<div class="mute">${T.forecast_none}</div>`;
+return;
+}
+
+// Calculate rate over last 12 months
+const recent=f4Hist.filter(r=>r.m>=shift(latest.m,-12));
+if(recent.length<2){
+$('forecastDates').innerHTML=`<div class="mute">${T.forecast_none}</div>`;
+return;
+}
+const first=recent[0];
+const monthsSpan=(new Date(latest.m).getFullYear()-new Date(first.m).getFullYear())*12+new Date(latest.m).getMonth()-new Date(first.m).getMonth();
+const rate=monthsSpan>0?(day(latest.date)-day(first.date))/monthsSpan:0;
+
+let html=`<div class="mute" style="margin-bottom:6px">${T.forecast_rate} <b>${Math.round(rate)}</b> ${T.forecast_per_mo} · ${T.forecast_sub}</div>`;
+if(rate>0){
+const proj=n=>new Date((day(latest.date)+rate*n)*864e5).toISOString().slice(0,10);
+html+=`<div class="forecast-date"><div class="lbl">${T.forecast_3m}</div><div class="val">${proj(3)}</div></div>`;
+html+=`<div class="forecast-date"><div class="lbl">${T.forecast_6m}</div><div class="val">${proj(6)}</div></div>`;
+html+=`<div class="forecast-date"><div class="lbl">${T.forecast_12m}</div><div class="val">${proj(12)}</div></div>`;
+}else{
+html+=`<div class="mute">${T.noNetAdvance}</div>`;
+}
+$('forecastDates').innerHTML=html;
+}
+
+function renderGuide(month,stype){
+const f4Recs=S.records.filter(r=>r.m===month&&r.type===stype&&r.cat==='F4');
+const f4AllAreas=AREAS.map(a=>f4Recs.find(r=>r.area===a)).filter(Boolean);
+const allCurrent=f4AllAreas.every(r=>r.date==='C');
+const anyCurrent=f4AllAreas.some(r=>r.date==='C');
+
+let html=`<div class="mute" style="margin-bottom:6px">${T.guide_title}</div><ol>`;
+html+=`<li>${T.guide_1}</li>`;
+html+=`<li>${T.guide_2}</li>`;
+if(allCurrent){
+html+=`<li class="ok">${T.guide_5}</li>`;
+}else if(anyCurrent){
+html+=`<li>${T.guide_3}</li>`;
+}else{
+html+=`<li>${T.guide_3}</li>`;
+}
+html+=`<li>${T.guide_4}</li>`;
+if(!allCurrent)html+=`<li>${T.guide_5}</li>`;
+html+=`<li>${T.guide_6}</li>`;
+html+=`</ol>`;
+$('guideBox').innerHTML=html;
+}
+
+// ===== AI Analysis for F4 =====
+let f4Facts='';
+async function aiF4(){
+const key=$('keyF4').value.trim(),o=$('aiF4Out');
+if(!searchMonth){o.textContent=T.ai_f4_no_data;return;}
+
+// Build F4 facts
+const stype=$('searchType').value;
+const f4Recs=S.records.filter(r=>r.m===searchMonth&&r.type===stype&&r.cat==='F4');
+const months=getAllMonths();
+const prevIdx=months.indexOf(searchMonth)+1;
+const prevMonth=prevIdx<months.length?months[prevIdx]:null;
+const prevF4=S.records.filter(r=>r.m===prevMonth&&r.type===stype&&r.cat==='F4');
+
+let factsArr=[`${T.search_found}: ${searchMonth} (${T.search_latest}: ${months[0]})`];
+AREAS.forEach(area=>{
+const rec=f4Recs.find(r=>r.area===area);
+const prev=prevF4.find(r=>r.area===area);
+if(rec){
+factsArr.push(`F4 ${area}: ${rec.date}${prev?` (${T.prevMonth}: ${prev.date}, ${move(rec,prev)})`:''}`);
+}
+});
+
+// Forecast facts
+const f4Hist=S.records.filter(r=>r.type===stype&&r.cat==='F4'&&isDate(r)).sort((a,b)=>a.m.localeCompare(b.m));
+const latest=f4Hist.at(-1);
+if(latest&&f4Hist.length>=2){
+const recent=f4Hist.filter(r=>r.m>=shift(latest.m,-12));
+if(recent.length>=2){
+const first=recent[0];
+const mSpan=(new Date(latest.m).getFullYear()-new Date(first.m).getFullYear())*12+new Date(latest.m).getMonth()-new Date(first.m).getMonth();
+const rate=mSpan>0?(day(latest.date)-day(first.date))/mSpan:0;
+if(rate>0){
+const proj3=new Date((day(latest.date)+rate*3)*864e5).toISOString().slice(0,10);
+const proj6=new Date((day(latest.date)+rate*6)*864e5).toISOString().slice(0,10);
+factsArr.push(`Forecast rate: ${Math.round(rate)} days/month. Projected: 3mo: ${proj3}, 6mo: ${proj6}`);
+}
+}
+}
+f4Facts=factsArr.join('\n');
+
+const prompt=T.ai_f4_prompt+f4Facts;
+if(!key){try{await navigator.clipboard.writeText(prompt);o.textContent=T.syncedTo+' '+new Date().toLocaleTimeString()+' (prompt copied)'}catch(e){o.textContent=prompt}return}
+o.textContent=T.syncedTo+'...';try{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:2000,messages:[{role:'user',content:prompt}]})});
+const j=await r.json();if(!r.ok)throw Error(j.error?.message);o.textContent=j.content.filter(c=>c.type==='text').map(c=>c.text).join('')}catch(e){o.textContent=T.ai_f4_failed+e.message}}
 
 // ===== Enhanced analysis with trend chart + ranking =====
 function analyse(){const a=series(),l=a.at(-1),pd=S.set.pd;
@@ -207,20 +466,16 @@ const at=m=>a.find(r=>r.m===m),out=[`${T.latest} ${l.m}: ${l.date==='C'?T.curren
 const cur=pd&&(l.date==='C'||(isDate(l)&&pd<l.date));
 $('big').innerHTML=!pd?T.enterPD:cur?`<span class="ok">${T.current}</span>`:`<span class="bad">${T.notYet}</span>`;
 
-// Forecast
 const w=a.filter(r=>isDate(r)&&r.m>=shift(l.m,-12)&&r.m<=l.m),f=w[0];
 if(isDate(l)&&w.length>2){const months=(new Date(l.m).getFullYear()-new Date(f.m).getFullYear())*12+new Date(l.m).getMonth()-new Date(f.m).getMonth(),rate=(day(l.date)-day(f.date))/months;
 if(rate>0){const p=n=>new Date((day(l.date)+rate*n)*864e5).toISOString().slice(0,10);
-out.push(`${T.forecast} ${Math.round(rate)} ${T.daysMonth} ${T.in3m}: ${p(3)}, ${T.in6m}: ${p(6)}`);
+out.push(`${T.forecast2} ${Math.round(rate)} ${T.daysMonth} ${T.in3m}: ${p(3)}, ${T.in6m}: ${p(6)}`);
 if(pd&&!cur)out.push(`${T.mayReach} ${Math.floor((day(pd)-day(l.date))/rate)+1} ${T.months}`)}
 else out.push(T.noNetAdvance)}else out.push(T.needsData)}
 facts=out.join('\n');
 $('summary').innerHTML=out.map(x=>`<div>${esc(x)}</div>`).join('')+`<div class="mute">${T.uncertain}</div>`;
 
-// Trend bar chart
 drawTrendChart(a);
-
-// Ranking / position in line
 drawRanking(a,l,pd);
 }
 
@@ -343,6 +598,7 @@ $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.nam
 // ===== Render =====
 function render(){
 analyse();
+renderSearch();
 renderCompare();renderProc();renderStatus();
 const have=new Set(S.records.map(r=>r.m));let miss=[],end=new Date().toISOString().slice(0,7);for(let m='2015-01';m<=end;m=shift(m,1))if(!have.has(m))miss.push(m);
 $('cover').textContent=`${have.size} months saved. ${miss.length} missing since 2015-01${miss.length?', starting '+miss[0]:''}.`;
@@ -358,6 +614,7 @@ function ics(){const d=today().replace(/-/g,'');dl('visa-check.ics',['BEGIN:VCAL
 $('cat').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');
 $('area').innerHTML=AREAS.map(c=>`<option>${c}</option>`).join('');
 ['type','cat','area','pd','days'].forEach(k=>{$(k).value=S.set[k];$(k).onchange=()=>{S.set[k]=k==='days'?Math.max(1,+$(k).value||7):$(k).value;$('aiOut').textContent='';save();render()}});
+$('searchType').onchange=()=>{renderSearch()};
 async function sync(){const u=$('src').value.trim();if(!u)return;S.set.src=u;save();try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json(),before=S.records.map(x=>x.m).sort().at(-1);d.records.forEach(put);save();render();const now=S.records.map(x=>x.m).sort().at(-1);if(before&&now>before)tell(T.newBulletin+now);$('msg').textContent=T.syncedTo+' '+now}catch(e){$('msg').textContent=T.syncFail}}
 $('src').value=S.set.src||'';
 setLang(S.set.lang||'en');
