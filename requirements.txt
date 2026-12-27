@@ -1,3 +1,3 @@
-# fetch_bulletins.py uses only the Python standard library (json, re,
-# subprocess, etc.) and the pre-installed curl binary.  No third-party
-# packages are required for fetching or parsing.
+# No third-party Python packages are required.
+# fetch_bulletins.py, server.py and scripts/validate_bulletins.py use only
+# the Python standard library (urllib, json, http.server, ...).

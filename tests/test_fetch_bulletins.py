@@ -1,5 +1,5 @@
 """Unit tests for fetch_bulletins: proxy URL building and markdown parsing."""
-import json, os, tempfile, unittest
+import io, json, os, tempfile, unittest, urllib.error
 from unittest import mock
 
 import fetch_bulletins as fb
@@ -192,6 +192,118 @@ class TestWriteJson(unittest.TestCase):
             with open(p) as f:
                 self.assertEqual(json.load(f), {"records": [], "meta": {}})
             self.assertFalse(os.path.exists(p + ".tmp"))
+
+
+class TestDateValidation(unittest.TestCase):
+    def test_impossible_calendar_dates_rejected(self):
+        self.assertIsNone(fb.date("29FEB23"))  # 2023 was not a leap year
+        self.assertIsNone(fb.date("32JAN21"))
+        self.assertIsNone(fb.date("00JAN21"))
+        self.assertEqual(fb.date("29FEB24"), "2024-02-29")
+
+    def test_category_code_boundary(self):
+        self.assertIsNone(fb.category("F1XYZ"))
+        self.assertEqual(fb.category("F2A (unmarried)"), "F2A")
+
+
+class TestParseHardening(unittest.TestCase):
+    def test_column_order_taken_from_header(self):
+        text = """## Final Action Dates
+| Family-Sponsored | Philippines | MEXICO | INDIA | CHINA-mainland born | All Chargeability Areas Except Those Listed |
+| --- | --- | --- | --- | --- | --- |
+| F1 | 01JAN24 | 02JAN24 | 03JAN24 | 04JAN24 | 05JAN24 |
+"""
+        rec, issues = fb.parse(text, "2026-01")
+        self.assertEqual(issues, [])
+        by_area = {r["area"]: r["date"] for r in rec}
+        self.assertEqual(by_area["Philippines"], "2024-01-01")
+        self.assertEqual(by_area["All other (incl. Nepal)"], "2024-01-05")
+
+    def test_asterisk_footnote_dates_parse(self):
+        text = """## Final Action Dates
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| F1 | *22JAN21* | 22JAN21 | 22JAN21 | 22JAN21 | 22JAN21 |
+"""
+        rec, issues = fb.parse(text, "2026-12")
+        self.assertEqual(len(rec), 5)
+        self.assertEqual(rec[0]["date"], "2021-01-22")
+
+    def test_invalid_date_row_reported_not_silently_dropped(self):
+        text = """## Final Action Dates
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| F3 | 29FEB23 | 29FEB23 | 29FEB23 | 29FEB23 | 29FEB23 |
+"""
+        rec, issues = fb.parse(text, "2026-12")
+        self.assertEqual(rec, [])
+        self.assertEqual(len(issues), 1)
+        self.assertIn("F3", issues[0])
+
+    def test_body_text_does_not_flip_chart(self):
+        # A prose line mentioning both charts must not retag following rows.
+        text = """## A. Final Action Dates for Family-Sponsored Preference Class
+| Family-Sponsored | All Chargeability Areas Except Those Listed | CHINA-mainland born | INDIA | MEXICO | PHILIPPINES |
+| F1 | 22JAN21 | 22JAN21 | 22JAN21 | 22JAN21 | 22JAN21 |
+For Dates for Filing see section B of the bulletin.
+| F3 | 22JAN21 | 22JAN21 | 22JAN21 | 22JAN21 | 22JAN21 |
+"""
+        rec, issues = fb.parse(text, "2026-12")
+        self.assertEqual({r["type"] for r in rec}, {"FAD"})
+        self.assertEqual(len(rec), 10)
+
+    def test_is_complete_records_requires_plausible_counts(self):
+        tiny = [{"type": "FAD", "cat": "F1"}, {"type": "DF", "cat": "F1"}]
+        self.assertFalse(fb.is_complete_records(tiny))
+        full = ([{"type": "FAD", "cat": f"F{i}", "area": a, "date": "C"}
+                 for i in range(1, 6) for a in fb.AREAS]
+                + [{"type": "DF", "cat": f"F{i}", "area": a, "date": "C"}
+                   for i in range(1, 6) for a in fb.AREAS])
+        self.assertTrue(fb.is_complete_records(full))
+
+
+class _FakeResponse:
+    def __init__(self, status=200, body=b"ok"):
+        self.status = status
+        self._body = body
+
+    def read(self, n=-1):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class TestFetchUrl(unittest.TestCase):
+    def test_http_503_is_retried_then_succeeds(self):
+        def err503(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 503, "unavailable", None,
+                                         io.BytesIO(b"busy"))
+
+        calls = []
+
+        def fake_urlopen(req, timeout=None):
+            calls.append(req)
+            if len(calls) == 1:
+                return err503(req)
+            return _FakeResponse(200, b"hello")
+
+        with mock.patch.object(fb.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(fb.time, "sleep"):
+            status, body = fb.fetch_url("https://example.invalid/x", None)
+        self.assertEqual((status, body), (200, "hello"))
+        self.assertEqual(len(calls), 2)
+
+    def test_http_404_is_not_retried(self):
+        def fake_urlopen(req, timeout=None):
+            raise urllib.error.HTTPError(req.full_url, 404, "missing", None,
+                                         io.BytesIO(b"nope"))
+
+        with mock.patch.object(fb.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(fb.time, "sleep"):
+            status, body = fb.fetch_url("https://example.invalid/x", None)
+        self.assertEqual(status, 404)
 
 
 if __name__ == "__main__":
