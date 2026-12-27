@@ -4,7 +4,8 @@ Fetches the PDF version of each bulletin via the r.jina.ai reader proxy,
 which bypasses the Cloudflare WAF that blocks direct access to
 travel.state.gov from CI runners.
 """
-import json, os, re, subprocess, sys, time, datetime as dt
+import json, os, re, sys, time, datetime as dt
+import urllib.request, urllib.error
 
 PDF_BASE = "https://travel.state.gov/content/dam/visas/Bulletins"
 READER = "https://r.jina.ai/"
@@ -161,35 +162,25 @@ def write_json(path, obj):
 
 
 def fetch_url(url_, cookie_jar, attempts=3, base=2.0):
-    """Fetch a URL with curl, returning (status_code, text) or raising.
+    """Fetch a URL with urllib, returning (status_code, text) or raising.
 
-    Uses curl because it is pre-installed on GitHub Actions runners.
-    The URL is typically a r.jina.ai reader URL, which fetches the
-    target page from its own servers (bypassing Cloudflare WAFs).
+    Uses urllib from the standard library — no third-party packages
+    needed.  The URL is typically a r.jina.ai reader URL, which fetches
+    the target page from its own servers (bypassing Cloudflare WAFs).
     """
-    args = [
-        "curl", "-s", "-L", "--compressed", "--max-time", "40",
-        "-A", HEADERS["User-Agent"],
-        "-H", f"Accept: {HEADERS['Accept']}",
-        "-H", f"Accept-Language: {HEADERS['Accept-Language']}",
-        "-b", cookie_jar, "-c", cookie_jar,
-        "-w", "\n__HTTP_STATUS__%{http_code}",
-        url_,
-    ]
+    req = urllib.request.Request(url_, headers=HEADERS)
     last_exc = None
     for attempt in range(1, attempts + 1):
         try:
-            proc = subprocess.run(args, capture_output=True, text=True, timeout=50)
-            body, _, status_line = proc.stdout.rpartition("__HTTP_STATUS__")
-            if status_line:
-                status = int(status_line.strip())
-            else:
-                raise RuntimeError(proc.stderr.strip() or "curl produced no status")
-            body = body.rstrip("\n")
-            if proc.returncode != 0 and status == 0:
-                raise RuntimeError(proc.stderr.strip() or f"curl exit {proc.returncode}")
-            return status, body
-        except (subprocess.TimeoutExpired, RuntimeError) as exc:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                status = resp.status
+                body = resp.read().decode("utf-8", errors="replace")
+                return status, body
+        except urllib.error.HTTPError as exc:
+            # Non-2xx: return the status and body so callers can inspect.
+            body = exc.read().decode("utf-8", errors="replace")
+            return exc.code, body
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last_exc = exc
             if attempt < attempts:
                 time.sleep(base * attempt)
@@ -234,12 +225,12 @@ def main():
             if status == 404:
                 continue  # Future month not yet posted
             if status >= 400:
-                msg = f"{key}: HTTP {status}"
+                msg = f"{key}: HTTP {status}: {body[:200]!r}"
                 (errors if is_current else warnings).append(msg)
                 continue
             # Check for Cloudflare block page in the response body.
             if "cloudflare" in body.lower() or "just a moment" in body.lower():
-                msg = f"{key}: Cloudflare WAF block"
+                msg = f"{key}: Cloudflare WAF block: {body[:200]!r}"
                 (errors if is_current else warnings).append(msg)
                 continue
             rec, issues = parse(body, key)
@@ -249,8 +240,8 @@ def main():
                 new += rec
                 print(key, len(rec), "entries")
             elif is_current:
-                errors.append(f"{key}: no tables recognised")
-        except (RuntimeError, subprocess.TimeoutExpired) as e:
+                errors.append(f"{key}: no tables recognised (body: {body[:300]!r})")
+        except (urllib.error.URLError, TimeoutError, OSError, RuntimeError) as e:
             msg = f"{key}: {e}"
             (errors if is_current else warnings).append(msg)
         time.sleep(1)
