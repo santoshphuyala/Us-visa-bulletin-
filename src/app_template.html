@@ -124,7 +124,22 @@ footer a{color:var(--muted)}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .sw{width:22px;height:0;border-top:3px solid var(--teal)}
 .sw.dash{border-top-style:dashed}
+.sw.band{height:10px;border-top:0;background:rgba(14,124,123,.20);border-radius:3px;border:1px solid rgba(14,124,123,.35)}
 .sw.pri{border-top:2px solid var(--red)}
+.bar{display:flex;gap:4px;margin:10px 0 4px}
+.bar .step{flex:1;height:8px;border-radius:999px;background:#e8edf5}
+.bar .step.done{background:var(--teal)}
+.bar .step.current{background:var(--navy)}
+.stagepill{display:inline-block;font-size:12.5px;font-weight:700;padding:3px 10px;border-radius:999px;background:var(--navy);color:#fff}
+.stagelabels{display:flex;gap:4px;margin-bottom:12px}
+.stagelabels span{flex:1;font-size:11px;color:var(--muted);text-align:center;letter-spacing:.02em}
+.stagelabels span.current{color:var(--navy);font-weight:700}
+.verdict{font-weight:800}
+.verdict.plausible{color:var(--green)}
+.verdict.stretch{color:var(--amber)}
+.verdict.unlikely{color:var(--red)}
+.mini{font-size:13px;color:var(--muted)}
+.attn{color:var(--red);font-weight:700}
 small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
 </style>
 </head>
@@ -207,12 +222,34 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
     <div id="statusCallout"></div>
   </div>
 
+  <div id="progressRibbon"></div>
+
   <div class="stats" id="statCards"></div>
+
+  <div id="etaPanel"></div>
 
   <div class="card">
     <h3>⏱️ Estimated timeline — when could the cutoff reach your date?</h3>
     <div id="predTableWrap"></div>
     <div id="predNote"></div>
+  </div>
+
+  <div class="grid2" style="margin-top:16px">
+    <div class="card">
+      <h3>🎲 How likely is each timeline?</h3>
+      <div id="bandPanel"><p style="color:var(--muted);margin:6px 0">Enter a priority date to see the probability distribution.</p></div>
+    </div>
+    <div class="card">
+      <h3>🎯 Plan backwards from a deadline</h3>
+      <div class="controls">
+        <div class="field" style="flex:1;min-width:200px">
+          <label for="targetDate">I need my date to be current by</label>
+          <input type="date" id="targetDate">
+        </div>
+      </div>
+      <div id="plannerResult"></div>
+      <small class="note">Compares the pace you would need with the best pace this category has actually sustained in the data. Dating to a specific month is not a promise — it tells you whether the target is within historical experience.</small>
+    </div>
   </div>
 
   <div class="card" style="margin-top:16px">
@@ -227,10 +264,11 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
     <div class="chartbox" id="chartBox" style="margin-top:10px"></div>
     <div class="legend">
       <span><i class="sw"></i> Official cutoff</span>
-      <span><i class="sw dash"></i> Projected (base scenario)</span>
+      <span><i class="sw band"></i> 10–90% projection band</span>
+      <span><i class="sw dash"></i> Projected (median)</span>
       <span><i class="sw pri"></i> Your priority date</span>
     </div>
-    <small class="note">Horizontal axis = bulletin month · Vertical axis = priority-date cutoff published that month. Dashed lines are projections only — the State Department sets cutoffs month by month based on demand.</small>
+    <small class="note">Horizontal axis = bulletin month · Vertical axis = priority-date cutoff published that month. The band resamples the category’s own monthly moves (including flat and retrogressed months) — dashed lines are projections only. The State Department sets cutoffs month by month based on demand.</small>
   </div>
 
   <div class="grid2" style="margin-top:16px">
@@ -243,6 +281,18 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
       <div id="statsTableWrap"></div>
       <small class="note" id="statsNote"></small>
     </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>🧪 Backtest — how good are these estimates?</h3>
+    <div id="backtestPanel"></div>
+    <details style="margin-top:10px">
+      <summary style="cursor:pointer;font-weight:700;font-size:14.5px">How the backtest works ▸</summary>
+      <div class="inner" style="padding:6px 0 0">
+        <p style="margin:6px 0">For each of the last bulletins we pretend we are standing there with only the data available at the time: take that month’s cutoff, add one year to get a hypothetical priority date, and predict how many bulletins the <strong>base</strong> pace needs to reach it. Then compare with what the bulletin actually did.</p>
+        <p style="margin:6px 0">Bulletins whose target has not been reached yet are counted separately as <em>censored</em> instead of being dropped — dropping them would make the model look better than it is. Small samples (a handful of anchors) mean these figures are indicative, not statistical proof.</p>
+      </div>
+    </details>
   </div>
 
   <div class="callout blue" style="margin-top:16px">
@@ -283,11 +333,29 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
       <span id="savedCases" style="font-size:14px;color:var(--muted)">none yet</span>
     </div>
     <div class="chips" id="savedChips"></div>
+    <div class="controls" style="margin-top:12px;align-items:center;gap:10px">
+      <button type="button" class="btn secondary small" id="exportCasesBtn">⬇️ Export saved cases</button>
+      <button type="button" class="btn secondary small" id="importCasesBtn">⬆️ Import backup</button>
+      <input type="file" id="importCasesFile" accept="application/json,.json" class="hidden">
+      <label style="display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--muted)">
+        <input type="checkbox" id="maskToggle" checked> Mask receipt numbers in exports
+      </label>
+    </div>
+    <div id="casesMsg"></div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h3>🗂️ Saved cases dashboard</h3>
+    <p class="hint" style="margin-bottom:10px">Every case saved in this browser, with its current stage, time idle and next deadline. Sorted so the cases that need attention come first.</p>
+    <div id="caseDashboard"></div>
   </div>
 
   <div id="caseResult" class="hidden">
     <div class="stats" id="caseStats"></div>
+    <div id="caseStage"></div>
+    <div id="caseDiff"></div>
     <div id="caseFlags"></div>
+    <div id="caseDeadlines"></div>
     <div class="details">
       <div class="card"><h3>📋 Application information</h3><div id="caseDetails1"></div></div>
       <div class="card"><h3>✅ Flags &amp; status</h3><div id="caseDetails2"></div></div>
@@ -354,6 +422,9 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
         <li><strong>Slow</strong> — average monthly advance over the last 36 bulletins (allows for long flat stretches).</li>
         <li><strong>Trend line</strong> — linear regression of cutoff vs. bulletin date over 24 months, as a cross-check.</li>
       </ul>
+      <p><strong>Probability bands (P10 / P50 / P90)</strong> resample the month-over-month moves this category has actually published — flat months and retrogressions included — to estimate how many bulletins the cutoff could need to reach your date. Because most months are flat and some are negative, the pessimistic end is deliberately wide, and “no movement within 50 years” can carry real probability for a frozen category. The chart’s shaded fan uses the same percentiles.</p>
+      <p><strong>The backtest</strong> shows how those estimates held up historically: standing at each of the last bulletins with only the data available then, it predicts the cutoff 12 bulletins ahead and compares with what was published. If the model has been consistently too slow or too fast for your category, you will see it there.</p>
+      <p><strong>Fiscal-year effects:</strong> annual visa numbers reset every 1 October, and categories that have used their numbers can stall or retrogress in August–September. The tracker flags the upcoming boundary and reports how often this particular category has retrogressed in those months.</p>
       <p>Why averages, not “typical month”? In most categories the cutoff is flat in over half of all months (median month = 0 days), then jumps. The meaningful speed is total advance ÷ months — hence the windowed averages above.</p>
       <p>After your date becomes “current”, consular processing (NVC → interview) or adjustment of status (I-485) still takes additional months — use the add-on selector in the predictor. Always confirm with the <a href="https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin.html" target="_blank" rel="noopener">official Visa Bulletin</a> and your attorney where needed.</p>
     </div>
@@ -371,6 +442,14 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
 window.EVENT_CODES = /*__EVENT_CODES__*/{};
 /* Visa Bulletin family-category dataset (armanckeser/visa-bulletin-data, CC0), trimmed to family categories. */
 window.VB_DATA = /*__VB_DATA__*/[];
+</script>
+<script>
+/* Pure prediction math (src/predict.js) — embedded by build.py, unit-tested under node. */
+/*__PREDICT_JS__*/
+</script>
+<script>
+/* Pure case-status logic (src/case.js) — embedded by build.py, unit-tested under node. */
+/*__CASE_JS__*/
 </script>
 <script>
 (function(){
@@ -448,6 +527,169 @@ function estimate(gapDays, ratePerMonth){
 var latestB = latestBulletin();
 var latestBDate = bulletinDate(latestB);
 
+/* Pure math lives in src/predict.js / src/case.js (unit-tested under node). */
+var PR = window.VBMath || null;
+var CK = window.CaseKit || null;
+function moveDays(series){ return PR.moves(series).map(function(a){ return a.days; }); }
+function bufferMonths(){ return parseInt($('bufferSel').value,10)||0; }
+function barFor(series, cutoffDate, prio){
+  var pts=PR.points(series), segs=12, filled=0;
+  if(pts.length && prio && cutoffDate){
+    var first=pts[0].epoch, span=prio.getTime()-first, done=cutoffDate.getTime()-first;
+    if(span>0) filled=Math.max(0,Math.min(segs,Math.round(done/span*segs)));
+  }
+  var out='';
+  for(var i=0;i<segs;i++) out+='<div class="step'+(i<filled?' done':'')+(i===filled?' current':'')+'"></div>';
+  return out;
+}
+
+/* A6 — where you stand + next-bulletin window + fiscal-year note */
+function renderProgress(series, cutoffDate, prio, gapDays){
+  var box=$('progressRibbon');
+  if(!prio || !cutoffDate || gapDays===null){ box.innerHTML=''; return; }
+  var mv=PR.moves(series), last3=mv.slice(-3);
+  var moved3=last3.reduce(function(s,a){ return s+a.days; },0);
+  var next=PR.nextBulletin(latestB);
+  var outl=PR.fiscalOutlook(series, latestB);
+  var html='<div class="card" style="margin-top:16px">'+
+    '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">'+
+      '<h3 style="margin:0">📊 Where you stand</h3>'+
+      '<span class="mini">as of the '+fmtBulletin(latestB)+' bulletin</span></div>'+
+    '<div class="bar">'+barFor(series,cutoffDate,prio)+'</div>'+
+    '<div class="mini">Cutoff is at <strong>'+fmtDate(cutoffDate)+'</strong> · you are <strong>'+gapText(gapDays)+'</strong> beyond it'+
+      (gapDays>0?' · about <strong>'+Math.round(gapDays)+' days</strong> of cutoff movement to go':'')+'.</div>'+
+    '<div class="mini" style="margin-top:6px">Last 3 bulletins moved the cutoff <strong>'+(moved3>=0?'+':'')+moved3+' days</strong>'+
+      (last3.length?' ('+last3.map(function(a){ return fmtMonth(bulletinDate(a.bulletin))+' '+(a.days>=0?'+':'')+a.days+'d'; }).join(' · ')+')':'')+'.</div>';
+  if(next){
+    html+='<div class="callout blue" style="margin:12px 0 0">📅 <strong>Next bulletin:</strong> '+fmtBulletin(next.bulletin)+
+      ' usually publishes between '+fmtDate(parseISODate(next.expectedFrom))+' and '+fmtDate(parseISODate(next.expectedTo))+
+      ' (State Dept posts around the 8th–15th of the preceding month).</div>';
+  }
+  if(outl && outl.message){
+    html+='<div class="callout '+(outl.level==='green'?'green':'amber')+'" style="margin-bottom:0">'+
+      (outl.level==='green'?'🔄 ':'⚠️ ')+outl.message+'</div>';
+  } else if(outl && outl.note){
+    html+='<small class="note">'+esc(outl.note)+'</small>';
+  }
+  box.innerHTML=html+'</div>';
+}
+
+/* A5 — one overall estimate: bulletin gate + processing buffer (+ case stage) */
+function renderEta(rates, gapDays, cutoffDate, prio){
+  var box=$('etaPanel');
+  if(!prio){ box.innerHTML=''; return; }
+  var buffer=bufferMonths();
+  var months=gapDays>0? PR.monthsFor(gapDays, rates.base) : 0;
+  var currentBy=gapDays>0&&isFinite(months)? addMonths(latestBDate, months) : null;
+  var finalBy=currentBy? addMonths(currentBy, buffer) : null;
+  var html='<div class="card" style="margin-top:16px"><h3>🧾 One overall estimate</h3>'+
+    '<div class="mini">Bulletin gate: '+(gapDays<=0?'<strong>already current</strong>' :
+      (isFinite(months)?'~<strong>'+months+'</strong> bulletins (base pace) → cutoff reaches your date around <strong>'+fmtMonth(currentBy)+'</strong>':
+      '<strong>cannot estimate — base pace is 0</strong> (cutoff flat or retrogressed)'))+
+    ' · then add <strong>'+buffer+' mo</strong> processing'+
+    (finalBy?' → realistic completion around <strong>'+fmtMonth(finalBy)+'</strong>':'')+'.</div>';
+  if(currentCase && CK){
+    var st=CK.detectStage(currentCase, window.EVENT_CODES);
+    var note;
+    if(st.approved || st.denied){
+      note='Your loaded case shows <strong>'+esc(st.label.toLowerCase())+'</strong> — the petition stage is done, so the remaining wait is NVC/consular or I-485 processing (the buffer above).';
+    } else if(st.key==='interview'){
+      note='Your loaded case is at <strong>interview</strong> — the backlog is now your local office/consulate, so consider a smaller buffer.';
+    } else {
+      note='Your loaded case is at <strong>'+esc(st.label)+'</strong> ('+(st.daysInStage===null?'—':st.daysInStage+' days in stage')+'), so both the petition and the bulletin queue still apply.';
+    }
+    html+='<div class="callout blue" style="margin-bottom:0">📁 '+note+'</div>';
+  }
+  box.innerHTML=html+'</div>';
+}
+
+/* A1 — probability distribution of "bulletins until the cutoff reaches me" */
+function renderBand(band, gapDays){
+  var box=$('bandPanel');
+  if(!band || !(gapDays>0)){
+    box.innerHTML='<p style="color:var(--muted);margin:6px 0">Enter a priority date that is still ahead of the cutoff to see the distribution.</p>';
+    return;
+  }
+  function mo(x){ return isFinite(x)? '<strong>'+Math.round(x)+'</strong> bulletins' : '<span class="attn">not reached</span>'; }
+  function pctTxt(x){ return Math.round(x*100)+'%'; }
+  function row(k,v){ return '<div class="drow"><span class="dkey">'+k+'</span><span class="dval">'+v+'</span></div>'; }
+  box.innerHTML =
+    row('Median (P50)', mo(band.p50)) +
+    row('Optimistic (P10)', mo(band.p10)) +
+    row('Pessimistic (P90)', mo(band.p90)) +
+    row('Chance within 12 bulletins', pctTxt(band.within12)) +
+    row('Chance within 24 bulletins', pctTxt(band.within24)) +
+    row('Chance within 36 bulletins', pctTxt(band.within36)) +
+    (band.neverProbability>0? row('Chance of no movement in 50 yrs', pctTxt(band.neverProbability)) : '') +
+    '<small class="note">'+band.iterations.toLocaleString('en-US')+' resamples of the last '+band.window+
+    ' month-over-month moves this category actually published — flat months included, retrogressions included. '+
+    'That is why the pessimistic end is wide'+(band.neverProbability>0?' and why “no movement” has real probability':'')+
+    '. Percentiles are bulletin counts from the '+fmtBulletin(latestB)+' bulletin; the base-case row above uses the same window’s <em>average</em> pace, so its number is close to — but not the same as — the P50.</small>';
+}
+
+/* A4 — reverse planner: what pace would a deadline require? */
+function renderPlanner(series, gapDays, prio){
+  var box=$('plannerResult');
+  var raw=$('targetDate').value;
+  if(!raw){ box.innerHTML='<p class="mini" style="margin-top:10px">Pick a target date to see whether it is realistic.</p>'; return; }
+  var target=parseISODate(raw);
+  if(!target){ box.innerHTML=''; return; }
+  if(!prio){ box.innerHTML='<div class="callout amber">Enter your priority date above first.</div>'; return; }
+  if(gapDays<=0){ box.innerHTML='<div class="callout green">Your date is already current — nothing to plan for.</div>'; return; }
+  var res=PR.requiredPace(gapDays, latestBDate.getTime(), target.getTime(), moveDays(series));
+  var words={plausible:'Plausible',stretch:'A stretch',unlikely:'Unlikely','already-current':'Already current'}[res.verdict]||res.verdict;
+  var expl={
+    plausible:'The pace needed is within the best 12-bulletin stretch this category has actually managed.',
+    stretch:'No 12-bulletin stretch was this fast, but the best 24-bulletin average was close — it would need an unusually good run.',
+    unlikely:'This category has never sustained anything close to the pace this deadline needs.'
+  }[res.verdict]||'';
+  box.innerHTML='<div class="callout '+(res.verdict==='plausible'?'green':(res.verdict==='stretch'?'amber':'red'))+'" style="margin-bottom:0">'+
+    'You would need <strong>'+Math.round(res.neededPerMonth)+' days/month</strong> for '+(res.months)+' bulletins. '+
+    'Best 12-bulletin stretch on record: <strong>'+Math.round(res.best12)+' days/month</strong>; best 24-bulletin: '+
+    Math.round(res.best24)+'. <span class="verdict '+res.verdict+'">'+words+'</span>. <span class="mini">'+expl+'</span></div>';
+}
+
+/* A2 — backtest: does the model survive its own history? */
+function renderBacktest(series){
+  var box=$('backtestPanel');
+  var hz=PR.backtestHorizon(series, {horizon:12, window:24, maxAnchors:24});
+  var reach=PR.backtest(series, {leadDays:365, window:24, maxAnchors:24});
+  if(!hz.n && !reach.n){
+    box.innerHTML='<p style="color:var(--muted);margin:6px 0">Not enough history in this category to run a backtest.</p>';
+    return;
+  }
+  function row(k,v){ return '<div class="drow"><span class="dkey">'+k+'</span><span class="dval">'+v+'</span></div>'; }
+  var html='';
+  if(hz.n){
+    var bias=hz.biasDays;
+    /* positive bias = model predicted more advance than the bulletin delivered */
+    var biasTxt=Math.abs(bias)<30? 'roughly unbiased' :
+      (bias>0? 'overstates movement by '+Math.round(bias/30.44)+' mo on average (optimistic)'
+             : 'understates movement by '+Math.round(-bias/30.44)+' mo on average (conservative)');
+    html+='<p class="mini" style="margin:0 0 10px">Standing at each of the last '+hz.n+' bulletins with only the data available then, we predicted the cutoff <strong>'+hz.horizon+' bulletins ahead</strong> using the base pace, and compared it with what was actually published.</p>'+
+      row('Median error', Math.round(hz.medianAbsErrorDays)+' days (~'+(hz.medianAbsErrorMonths).toFixed(1)+' months)') +
+      row('Within ±6 months', Math.round(hz.within6Months*100)+'%') +
+      row('Within ±12 months', Math.round(hz.within12Months*100)+'%') +
+      row('Direction', biasTxt) +
+      '<div style="overflow-x:auto;margin-top:12px"><table><thead><tr><th>Anchor → target</th><th>Predicted advance</th><th>Actual</th><th>Error</th></tr></thead><tbody>'+
+      hz.rows.slice().reverse().slice(0,8).map(function(r){
+        return '<tr><td>'+fmtBulletin(r.bulletin)+' → '+fmtBulletin(r.target)+'</td><td>'+r.predictedDays+' d</td><td>'+r.actualDays+' d</td><td>'+
+          (r.errorDays>0? '<span style="color:var(--amber)">+'+r.errorDays+'d</span>' :
+           (r.errorDays<0? '<span style="color:var(--green)">'+r.errorDays+'d</span>' : '<span style="color:var(--muted)">0</span>'))+'</td></tr>';
+      }).join('')+'</tbody></table></div>';
+  }
+  if(reach.n){
+    html+='<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">'+
+      '<p class="mini" style="margin:0 0 8px">Second view — “when does a date one year ahead of the cutoff become current?”:</p>'+
+      row('Anchors scored', reach.n+(reach.censored? ' (+'+reach.censored+' still unresolved)':'')) +
+      row('Within ±6 bulletins', Math.round(reach.within6*100)+'%') +
+      row('Within ±12 bulletins', Math.round(reach.within12*100)+'%') +
+      '<small class="note">This view is harsher than it looks: when a cutoff suddenly jumps, the true answer can be 1–2 bulletins, which makes a long prediction look badly wrong even though the date did become current. '+
+      (reach.censored? reach.censored+' anchor(s) had not reached their target yet and could not be scored.':'')+'</small></div>';
+  }
+  box.innerHTML=html;
+}
+
 function renderPredictor(){
   var cat=state.cat, country=state.country, chart=state.chart;
   var series = getSeries(cat,country,chart);
@@ -494,19 +736,17 @@ function renderPredictor(){
 
   /* scenarios - windowed average pace (cutoffs sit flat most months, so a
      median month is often 0; average pace over a window is the honest rate) */
-  var adv12 = advances(series,12).map(function(a){return a.days;});
-  var adv24 = advances(series,24).map(function(a){return a.days;});
-  var adv36 = advances(series,36).map(function(a){return a.days;});
+  var pace = PR.paces(series);
+  var adv12 = pace.moves12.map(function(a){return a.days;});
+  var adv24 = pace.moves24.map(function(a){return a.days;});
+  var adv36 = pace.movesAll.slice(-36).map(function(a){return a.days;});
   var rates = {
-    fast: mean(adv12),
-    base: mean(adv24),
-    slow: mean(adv36),
-    regression: regressionRate(series,24)
+    fast: pace.fast,
+    base: pace.base,
+    slow: pace.slow,
+    regression: pace.trend
   };
-  if(!(rates.fast>0)) rates.fast = rates.base;
-  if(!(rates.base>0)) rates.base = rates.fast;
-  if(!(rates.slow>0)) rates.slow = rates.base>0? rates.base*0.6 : 0;
-  var buffer = parseInt($('bufferSel').value,10)||0;
+  var buffer = bufferMonths();
   var scen = [
     ['🚀 Fast','Recent pace — average advance, last 12 bulletins', rates.fast],
     ['🎯 Base case','Average advance, last 24 bulletins', rates.base],
@@ -552,15 +792,33 @@ function renderPredictor(){
     srow('Fastest single month (12 mo)', max12>0? '+'+max12+' days':'—') +
     srow('Flat / retrogressed months (12 mo)', flat12+' of 12') +
     srow('Retrogressions in full history', retro) +
-    srow('Months of history loaded', series.length);
+    srow('Months of history loaded', series.length) +
+    fyRows(series);
   $('statsNote').textContent = 'History in this dataset: '+fmtBulletin(series[0].bulletin)+' → '+fmtBulletin(series[series.length-1].bulletin)+' bulletin. Averages hide big jumps — e.g. cutoffs often sit flat for months, then leap.';
 
-  renderChart(series, prio, rates.base);
+  var band = (prio && gapDays>0) ? PR.bootstrap(gapDays, moveDays(series), {iterations:2000, seed:20261227}) : null;
+
+  renderChart(series, prio, rates.base, band);
+  renderProgress(series, cutoffDate, prio, gapDays);
+  renderEta(rates, gapDays, cutoffDate, prio);
+  renderBand(band, gapDays);
+  renderPlanner(series, gapDays, prio);
+  renderBacktest(series);
   renderAllCats();
+}
+
+/* A3 — fiscal-year context, sourced from this dataset's own retrogressions. */
+function fyRows(series){
+  var info=PR.fiscalInfo(latestB), stats=PR.retrogressionByMonth(series);
+  var endRetro=(stats.byMonth[8]?stats.byMonth[8].retro:0)+(stats.byMonth[9]?stats.byMonth[9].retro:0);
+  var endMonths=(stats.byMonth[8]?stats.byMonth[8].months:0)+(stats.byMonth[9]?stats.byMonth[9].months:0);
+  return '<div class="drow"><span class="dkey">Fiscal year (latest bulletin)</span><span class="dval">FY'+info.fiscalYear+' · month '+info.monthInFy+' of 12</span></div>'+
+    '<div class="drow"><span class="dkey">Retrogressions in Aug–Sep</span><span class="dval">'+endRetro+' of '+endMonths+' year-end months'+
+    (stats.retrogressions.length? ' (all months: '+stats.retrogressions.length+')':'')+'</span></div>';
 }
 function statCard(v,l,n){ return '<div class="stat"><div class="v">'+v+'</div><div class="l">'+l+'</div><div class="n">'+n+'</div></div>'; }
 
-function renderChart(series, prio, baseRate){
+function renderChart(series, prio, baseRate, band){
   var box=$('chartBox');
   var pts = series.filter(function(r){return r.status==='date'&&r.date;});
   if(state.range<9999) pts = pts.slice(-state.range);
@@ -569,14 +827,28 @@ function renderChart(series, prio, baseRate){
   var x0=bulletinDate(pts[0].bulletin).getTime(), x1=bulletinDate(pts[pts.length-1].bulletin).getTime();
   var y0=Infinity,y1=-Infinity;
   pts.forEach(function(r){ var t=parseISODate(r.date).getTime(); if(t<y0)y0=t; if(t>y1)y1=t; });
-  /* projection extent */
-  var projPts=[];
-  if(prio && baseRate>0){
-    var lastCut=parseISODate(pts[pts.length-1].date), lastB=bulletinDate(pts[pts.length-1].bulletin);
-    var t=lastCut.getTime(), b=lastB.getTime(), guard=0;
-    while(t<prio.getTime() && guard++<240){ t+=baseRate*86400000; b+=30.44*86400000; projPts.push([b,t]); }
-    if(projPts.length){ x1=Math.max(x1, projPts[projPts.length-1][0]); y1=Math.max(y1, prio.getTime()); }
+  /* projection paths — the median base pace plus the 10–90% bootstrap band.
+     A percentile of "bulletins until my date" converts straight into a pace
+     (gap ÷ months), so the fan lines are exactly the P10/P50/P90 crossing dates. */
+  var lastPt = pts[pts.length-1];
+  var lastCutE = parseISODate(lastPt.date).getTime();
+  var lastBE = bulletinDate(lastPt.bulletin).getTime();
+  var gapD = prio ? Math.round((prio.getTime()-lastCutE)/86400000) : 0;
+  function projPath(rate){
+    var out=[], t=lastCutE, b=lastBE, guard=0;
+    if(!(rate>0)) return out;
+    while(prio && t<prio.getTime() && guard++<300){ t+=rate*86400000; b+=30.44*86400000; out.push([b,t]); }
+    return out;
   }
+  var projPts = prio ? projPath(baseRate) : [];
+  var bandPaths = null;
+  if(prio && band && gapD>0 && band.p10>0 && band.p90>0 && isFinite(band.p10) && isFinite(band.p90)){
+    bandPaths = { fast: projPath(gapD/band.p10), slow: projPath(gapD/band.p90), med: projPath(gapD/band.p50) };
+    [bandPaths.fast, bandPaths.slow, bandPaths.med].forEach(function(pp){
+      if(pp.length) x1=Math.max(x1, pp[pp.length-1][0]);
+    });
+  }
+  if(projPts.length) x1=Math.max(x1, projPts[projPts.length-1][0]);
   if(prio && prio.getTime()>y1) y1=prio.getTime();
   var pad=(y1-y0)*0.08||365*86400000; y0-=pad; y1+=pad;
   function X(t){ return mL+(t-x0)/(x1-x0||1)*(W-mL-mR); }
@@ -603,11 +875,18 @@ function renderChart(series, prio, baseRate){
   /* main line */
   var d=pts.map(function(r,i){ return (i?'L':'M')+X(bulletinDate(r.bulletin).getTime()).toFixed(1)+' '+Y(parseISODate(r.date).getTime()).toFixed(1); }).join(' ');
   s+='<path d="'+d+'" fill="none" stroke="#0e7c7b" stroke-width="2.6" stroke-linejoin="round"/>';
-  /* projection */
-  if(projPts.length){
-    var lastP=pts[pts.length-1];
-    var pd='M'+X(bulletinDate(lastP.bulletin).getTime()).toFixed(1)+' '+Y(parseISODate(lastP.date).getTime()).toFixed(1)+' '+projPts.map(function(p){return 'L'+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1);}).join(' ');
-    s+='<path d="'+pd+'" fill="none" stroke="#0e7c7b" stroke-width="2.2" stroke-dasharray="6 5" opacity=".65"/>';
+  /* 10–90% band, then the median projection on top */
+  if(bandPaths && bandPaths.fast.length && bandPaths.slow.length){
+    var fast=[[lastBE,lastCutE]].concat(bandPaths.fast);
+    var slow=[[lastBE,lastCutE]].concat(bandPaths.slow);
+    var poly=fast.map(function(p){ return X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1); }).join(' L ');
+    var back=slow.slice().reverse().map(function(p){ return X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1); }).join(' L ');
+    s+='<path d="M'+poly+' L '+back+' Z" fill="rgba(14,124,123,.16)" stroke="rgba(14,124,123,.35)" stroke-width="1"/>';
+  }
+  var medianPath = (bandPaths && bandPaths.med.length) ? bandPaths.med : projPts;
+  if(medianPath.length){
+    var pd='M'+X(lastBE).toFixed(1)+' '+Y(lastCutE).toFixed(1)+' '+medianPath.map(function(p){return 'L'+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1);}).join(' ');
+    s+='<path d="'+pd+'" fill="none" stroke="#0e7c7b" stroke-width="2.2" stroke-dasharray="6 5" opacity=".7"/>';
   }
   /* last point */
   var lp=pts[pts.length-1];
@@ -688,6 +967,8 @@ function renderCase(d){
     statCard((d.notices||[]).length,'Official notices','Interview / approval letters etc.')+
     statCard(esc(d.formType||'—'),'Form type',esc(d.formName||''));
 
+  renderStageBlock(d);
+
   var flags='';
   if(currentIsSample) flags+='<div class="callout amber">🧪 <strong>Sample data</strong> — this is a built-in demo case so you can see the layout. Paste your own JSON to analyse your real case.</div>';
   if(isApproved) flags+='<div class="callout green">🎉 <strong>This case shows APPROVED.</strong> Check your USCIS account / mail for the official notice and next steps (card production or consular notification).</div>';
@@ -696,6 +977,8 @@ function renderCase(d){
   if((d.evidenceRequests||[]).length) flags+='<div class="callout amber">📄 <strong>Evidence requested</strong> ('+(d.evidenceRequests.length)+') — respond by the deadline in the notice.</div>';
   if(d.statusTitle && !events.length) flags+='<div class="callout blue">ℹ️ This looks like the <span class="mono">case_status</span> response (“'+esc(d.statusTitle)+'”). For the full event timeline, paste the <span class="mono">…/api/cases/&lt;receipt&gt;</span> JSON instead (see “How to get your case JSON”).</div>';
   $('caseFlags').innerHTML=flags;
+  renderDiffBlock(d);
+  renderDeadlinesBlock(d);
 
   function row(k,v){ return '<div class="drow"><span class="dkey">'+k+'</span><span class="dval">'+v+'</span></div>'; }
   $('caseDetails1').innerHTML =
@@ -746,31 +1029,201 @@ function renderCase(d){
   $('useAsPriorityBtn').disabled=!subD;
   if(d.receiptNumber) $('receiptInput').value=d.receiptNumber;
 }
+/* ---------------- saved cases: storage, dashboard, backup ---------------- */
+function getSaved(){
+  var all={};
+  try{ all=JSON.parse(localStorage.getItem('uscis.savedCases')||'{}'); }catch(e){ all={}; }
+  return all && typeof all==='object' ? all : {};
+}
+function setSaved(all){ localStorage.setItem('uscis.savedCases', JSON.stringify(all)); }
+
+/* B1 — stage rail with days-in-stage */
+function renderStageBlock(d){
+  var box=$('caseStage');
+  if(!CK){ box.innerHTML=''; return; }
+  var st=CK.detectStage(d, window.EVENT_CODES);
+  var rail=CK.stageRail(d, window.EVENT_CODES);
+  var bar='', labels='';
+  rail.forEach(function(s){
+    bar+='<div class="step'+(s.done?' done':'')+(s.current?' current':'')+'"></div>';
+    labels+='<span'+(s.current?' class="current"':'')+'>'+esc(s.short)+'</span>';
+  });
+  box.innerHTML='<div class="card" style="margin-bottom:16px">'+
+    '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">'+
+      '<h3 style="margin:0">📍 Current stage</h3><span class="stagepill">'+esc(st.label)+'</span></div>'+
+    '<div class="bar" style="margin-top:12px">'+bar+'</div>'+
+    '<div class="stagelabels">'+labels+'</div>'+
+    '<div class="drow"><span class="dkey">Days in this stage</span><span class="dval">'+(st.daysInStage===null?'—':st.daysInStage+' days')+'</span></div>'+
+    '<div class="drow"><span class="dkey">Stage since</span><span class="dval">'+(st.sinceEpoch?fmtDate(new Date(st.sinceEpoch)):'—')+'</span></div>'+
+    '<div class="drow"><span class="dkey">Triggering event</span><span class="dval mono">'+esc(st.evidenceCode||'—')+'</span></div>'+
+    '<small class="note">Inferred from the most recent dated event in your JSON — approved / denied / card events always win over older check events. This is a reading of the event codes, not an official USCIS classification.</small></div>';
+}
+
+/* B3 — deadlines and action items */
+function renderDeadlinesBlock(d){
+  var box=$('caseDeadlines');
+  if(!CK){ box.innerHTML=''; return; }
+  var list=CK.deadlines(d);
+  if(!list.length){ box.innerHTML=''; return; }
+  var urgent=list.filter(function(x){ return x.urgent; });
+  var rows=list.map(function(x){
+    var tag=x.overdue? '<span class="tag gray">passed</span>' :
+      (x.urgent? '<span class="tag amber">due in '+x.daysLeft+'d</span>' : '<span class="tag blue">'+x.daysLeft+' days left</span>');
+    return '<div class="drow"><span class="dkey"><strong>'+esc(x.label)+'</strong>'+(x.heuristic?' <span class="mini">(heuristic)</span>':'')+
+      '<br><small class="mini">'+esc(x.source)+'</small></span><span class="dval">'+fmtDate(new Date(x.dueEpoch))+' '+tag+'</span></div>';
+  }).join('');
+  box.innerHTML='<div class="card" style="margin-top:16px"><h3>⏰ Deadlines &amp; action items</h3>'+
+    (urgent.length? '<div class="callout amber">Something is due within 30 days — respond before the date printed on the official notice.</div>':'')+
+    rows+'<small class="note">Appointment dates come straight from your notices. Where USCIS does not publish an explicit date in the JSON, the standard response window is applied (87 days for an RFE, 30 for an intent to deny/revoke) and marked <em>heuristic</em>. The paper notice always controls.</small></div>';
+}
+
+/* B2 — what changed since the last save of this case */
+function renderDiffBlock(d){
+  var box=$('caseDiff');
+  if(!CK || !d || !d.receiptNumber){ box.innerHTML=''; return; }
+  var saved=getSaved()[d.receiptNumber];
+  if(!saved || !saved.data){ box.innerHTML=''; return; }
+  var diff=CK.diffSnapshots(saved.data, d, window.EVENT_CODES);
+  var since=fmtDate(parseISODate(saved.savedAt));
+  if(!diff.hasChanges){
+    box.innerHTML='<div class="callout blue">🔄 No changes since you saved this case ('+since+').</div>';
+    return;
+  }
+  var items=[];
+  diff.newEvents.forEach(function(e){
+    var info=getInfo(e.eventCode, d.formType, d.formName);
+    items.push('<li><strong>'+esc(info.name)+'</strong> <span class="mono mini">'+esc(e.eventCode)+'</span> · '+fmtDate(new Date(CK.eventTime(e)))+'</li>');
+  });
+  diff.newNotices.forEach(function(n){
+    items.push('<li>New notice: <strong>'+esc(n.actionType||'notice')+'</strong>'+(n.generationDate?' · '+fmtDate(parseISODate(n.generationDate)):'')+'</li>');
+  });
+  if(diff.stageChanged) items.push('<li>Stage moved: <strong>'+esc(diff.stageFrom.label)+' → '+esc(diff.stageTo.label)+'</strong></li>');
+  if(diff.actionRequiredChanged) items.push('<li>“Action required” flag is now <strong>'+(d.actionRequired?'set':'cleared')+'</strong></li>');
+  if(diff.closedChanged) items.push('<li>Case is now <strong>'+(d.closed?'closed':'open')+'</strong></li>');
+  var count=diff.newEvents.length+diff.newNotices.length+(diff.stageChanged?1:0)+(diff.actionRequiredChanged?1:0)+(diff.closedChanged?1:0);
+  box.innerHTML='<div class="callout green" style="margin-top:16px"><strong>🆕 '+count+' change'+(count===1?'':'s')+' since you saved this case ('+since+')</strong>'+
+    '<ul style="margin:8px 0 0 18px">'+items.join('')+'</ul></div>';
+}
+
+/* B4 — dashboard across every saved case */
+function renderDashboard(){
+  var box=$('caseDashboard');
+  if(!box) return;
+  if(!CK){ box.innerHTML=''; return; }
+  var all=getSaved(), keys=Object.keys(all);
+  if(!keys.length){
+    box.innerHTML='<p class="mini" style="margin:0">No saved cases yet — analyse a case and press “💾 Save this case” to track it here.</p>';
+    return;
+  }
+  var masked=$('maskToggle') && $('maskToggle').checked;
+  var rows=keys.map(function(k){
+    return { key:k, entry:all[k], sum:CK.summary(all[k].data || {}, window.EVENT_CODES) };
+  });
+  rows.sort(function(a,b){
+    if(a.sum.needsAttention!==b.sum.needsAttention) return a.sum.needsAttention? -1 : 1;
+    return (b.sum.daysIdle||0)-(a.sum.daysIdle||0);
+  });
+  var body=rows.map(function(r){
+    var s=r.sum, dl=s.nextDeadline;
+    var receipt=s.receipt? (masked? CK.maskReceipt(s.receipt) : s.receipt) : r.key;
+    return '<tr><td class="mono">'+esc(receipt)+(s.needsAttention?' <span class="attn" title="needs attention">●</span>':'')+'</td>'+
+      '<td>'+esc(s.form||'—')+'</td>'+
+      '<td>'+esc(s.stageLabel)+'</td>'+
+      '<td>'+(s.daysInStage===null?'—':s.daysInStage+'d')+'</td>'+
+      '<td>'+(s.daysIdle===null?'—':s.daysIdle+'d')+'</td>'+
+      '<td>'+(dl? esc(dl.label)+' · '+(dl.urgent?'<strong>'+dl.daysLeft+'d</strong>':dl.daysLeft+'d') : '—')+'</td>'+
+      '<td><button type="button" class="btn small secondary" data-open="'+esc(r.key)+'">Open</button></td></tr>';
+  }).join('');
+  box.innerHTML='<div style="overflow-x:auto"><table><thead><tr><th>Receipt</th><th>Form</th><th>Stage</th><th>In stage</th><th>Idle</th><th>Next deadline</th><th></th></tr></thead><tbody>'+body+'</tbody></table></div>'+
+    '<small class="note">● = needs attention (action required, a deadline within 30 days, or 180+ days in the current stage). “Idle” = days since the newest event. All of this stays in this browser.</small>';
+  Array.prototype.forEach.call(box.querySelectorAll('[data-open]'), function(btn){
+    btn.addEventListener('click', function(){
+      var all2=getSaved(), key=btn.getAttribute('data-open');
+      if(!all2[key]) return;
+      currentIsSample=false;
+      $('jsonInput').value=JSON.stringify(all2[key].data, null, 2);
+      renderCase(all2[key].data);
+      window.scrollTo({top:$('caseResult').offsetTop-70, behavior:'smooth'});
+    });
+  });
+}
+
+function exportCases(){
+  var all=getSaved(), masked=$('maskToggle') && $('maskToggle').checked, out={};
+  Object.keys(all).forEach(function(k){
+    var copy=JSON.parse(JSON.stringify(all[k]));
+    if(masked && copy.data && copy.data.receiptNumber) copy.data.receiptNumber=CK.maskReceipt(copy.data.receiptNumber);
+    out[k]=copy;
+  });
+  var blob=new Blob([JSON.stringify({exportedAt:new Date().toISOString(), count:Object.keys(out).length, cases:out}, null, 2)], {type:'application/json'});
+  var url=URL.createObjectURL(blob);
+  var a=document.createElement('a');
+  a.href=url;
+  a.download='uscis-cases-'+new Date().toISOString().slice(0,10)+'.json';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  $('casesMsg').innerHTML='<div class="ok">✓ Exported '+Object.keys(out).length+' case(s) as JSON'+(masked?' with receipt numbers masked':'')+'.</div>';
+}
+
+function importCases(file){
+  var reader=new FileReader();
+  reader.onload=function(){
+    var parsed;
+    try{ parsed=JSON.parse(reader.result); }catch(e){
+      $('casesMsg').innerHTML='<div class="err">That file is not valid JSON.</div>'; return;
+    }
+    var incoming=(parsed && parsed.cases) || parsed;
+    if(!incoming || typeof incoming!=='object'){
+      $('casesMsg').innerHTML='<div class="err">No cases found in that file.</div>'; return;
+    }
+    var all=getSaved(), added=0;
+    Object.keys(incoming).forEach(function(k){
+      var v=incoming[k];
+      if(!v || !v.data || typeof v.data!=='object') return;
+      all[k]=v; added++;
+    });
+    setSaved(all); loadSaved();
+    $('casesMsg').innerHTML= added
+      ? '<div class="ok">✓ Imported '+added+' case(s).</div>'
+      : '<div class="err">That backup contained no usable cases.</div>';
+  };
+  reader.readAsText(file);
+}
+
 function loadSaved(){
-  var all={}; try{ all=JSON.parse(localStorage.getItem('uscis.savedCases')||'{}'); }catch(e){}
+  var all=getSaved();
   var keys=Object.keys(all);
+  var masked=$('maskToggle') && $('maskToggle').checked;
   $('savedCases').textContent= keys.length? keys.length+' saved':'none yet';
   $('savedChips').innerHTML=keys.map(function(k){
-    return '<span class="chip"><a href="#mycase" data-load="'+esc(k)+'" style="color:inherit;text-decoration:none">'+esc(k)+'</a><small style="color:var(--muted)">'+esc(all[k].formType||'')+'</small><button type="button" data-del="'+esc(k)+'" title="Delete">×</button></span>';
+    var label=masked && CK? CK.maskReceipt(k) : k;
+    return '<span class="chip"><a href="#mycase" data-load="'+esc(k)+'" style="color:inherit;text-decoration:none">'+esc(label)+'</a><small style="color:var(--muted)">'+esc(all[k].formType||'')+'</small><button type="button" data-del="'+esc(k)+'" title="Delete">×</button></span>';
   }).join('');
   Array.prototype.forEach.call($('savedChips').querySelectorAll('[data-load]'),function(a){
     a.addEventListener('click',function(ev){ ev.preventDefault(); currentIsSample=false; renderCase(all[a.getAttribute('data-load')].data); window.scrollTo({top:$('caseResult').offsetTop-70,behavior:'smooth'}); });
   });
   Array.prototype.forEach.call($('savedChips').querySelectorAll('[data-del]'),function(b){
-    b.addEventListener('click',function(){ var all2={}; try{all2=JSON.parse(localStorage.getItem('uscis.savedCases')||'{}');}catch(e){} delete all2[b.getAttribute('data-del')]; localStorage.setItem('uscis.savedCases',JSON.stringify(all2)); loadSaved(); });
+    b.addEventListener('click',function(){ var all2=getSaved(); delete all2[b.getAttribute('data-del')]; setSaved(all2); loadSaved(); });
   });
+  renderDashboard();
 }
 var SAMPLE={
   receiptNumber:'IOE0912345678', formType:'I-130', formName:'Petition for Alien Relative', applicantName:'Sample Applicant (demo)',
-  submissionTimestamp:'2024-03-15T14:20:00Z', updatedAtTimestamp:'2025-01-20T09:05:00Z', closed:false, actionRequired:false,
+  submissionTimestamp:'2024-03-15T14:20:00Z', updatedAtTimestamp:'2026-12-01T09:05:00Z', closed:false, actionRequired:true,
   elisChannelType:'Online', jurisdiction:'IOE', jurisdictionDescription:'USCIS Online (ELIS)',
-  notices:[{actionType:'Receipt Notice', generationDate:'2024-03-18T00:00:00Z', receiptNumber:'IOE0912345678', letterId:'LIN-0000'}],
+  notices:[
+    {actionType:'Receipt Notice', generationDate:'2024-03-18T00:00:00Z', receiptNumber:'IOE0912345678', letterId:'LIN-0000'},
+    {actionType:'Request for Evidence', generationDate:'2026-11-20T00:00:00Z', letterId:'IOE-1111'},
+    {actionType:'Interview Notice', generationDate:'2026-12-01T00:00:00Z', appointmentDateTime:'2027-01-14T15:00:00Z', letterId:'IOE-2222'}
+  ],
+  evidenceRequests:[{requestType:'Initial Evidence', dueDate:'2027-02-15T00:00:00Z'}],
   events:[
     {eventCode:'IAF', eventTimestamp:'2024-03-15T14:20:00Z', createdAtTimestamp:'2024-03-15T14:20:00Z'},
     {eventCode:'IAA', eventTimestamp:'2024-03-21T00:00:00Z', createdAtTimestamp:'2024-03-21T00:00:00Z'},
     {eventCode:'FN', eventTimestamp:'2024-06-10T00:00:00Z', createdAtTimestamp:'2024-06-10T00:00:00Z'},
     {eventCode:'QAA', eventTimestamp:'2024-07-02T00:00:00Z', createdAtTimestamp:'2024-07-02T00:00:00Z'},
-    {eventCode:'QAE', eventTimestamp:'2024-09-19T00:00:00Z', createdAtTimestamp:'2024-09-19T00:00:00Z'}
+    {eventCode:'QAE', eventTimestamp:'2024-09-19T00:00:00Z', createdAtTimestamp:'2024-09-19T00:00:00Z'},
+    {eventCode:'FJ', eventTimestamp:'2026-12-01T00:00:00Z', createdAtTimestamp:'2026-12-01T00:00:00Z'}
   ]
 };
 
@@ -801,18 +1254,29 @@ function setCategory(cat){
     });
   });
 
+  /* legend range + planner target */
+  $('targetDate').addEventListener('change', renderPredictor);
+
   /* official link */
-  function receiptVal(){ return ($('receiptInput').value||'').trim().toUpperCase().replace(/\s+/g,''); }
-  function officialUrl(){ var r=receiptVal(); return r? 'https://egov.uscis.gov/casestatus/mycasestatus.do?appReceiptNum='+encodeURIComponent(r) : ''; }
+  function receiptCheck(){
+    var v=CK? CK.validateReceipt($('receiptInput').value) : {valid:true, reason:'', value:($('receiptInput').value||'').trim().toUpperCase()};
+    if(!v.valid){
+      $('linkMsg').innerHTML='<div class="err">'+(v.reason==='empty'?'Enter a receipt number first.':esc(v.reason))+'</div>';
+      return null;
+    }
+    return v.value;
+  }
+  function officialUrl(){ var r=($('receiptInput').value||'').trim().toUpperCase().replace(/\s+/g,''); return r? 'https://egov.uscis.gov/casestatus/mycasestatus.do?appReceiptNum='+encodeURIComponent(r) : ''; }
   $('openOfficialBtn').addEventListener('click',function(){
-    var u=officialUrl();
-    if(!u){ $('linkMsg').innerHTML='<div class="err">Enter a receipt number first.</div>'; return; }
-    window.open(u,'_blank','noopener');
+    var r=receiptCheck();
+    if(!r){ return; }
+    $('linkMsg').innerHTML='';
+    window.open('https://egov.uscis.gov/casestatus/mycasestatus.do?appReceiptNum='+encodeURIComponent(r),'_blank','noopener');
   });
   $('copyLinkBtn').addEventListener('click',function(){
-    var u=officialUrl();
-    if(!u){ $('linkMsg').innerHTML='<div class="err">Enter a receipt number first.</div>'; return; }
-    if(navigator.clipboard) navigator.clipboard.writeText(u).then(function(){ $('linkMsg').innerHTML='<div class="ok">Link copied.</div>'; });
+    var r=receiptCheck();
+    if(!r){ return; }
+    if(navigator.clipboard) navigator.clipboard.writeText('https://egov.uscis.gov/casestatus/mycasestatus.do?appReceiptNum='+encodeURIComponent(r)).then(function(){ $('linkMsg').innerHTML='<div class="ok">Link copied.</div>'; });
   });
 
   /* parse JSON */
@@ -840,10 +1304,16 @@ function setCategory(cat){
   $('saveCaseBtn').addEventListener('click',function(){
     if(!currentCase){ return; }
     var key=currentCase.receiptNumber||('Case '+new Date().toLocaleString());
-    var all={}; try{ all=JSON.parse(localStorage.getItem('uscis.savedCases')||'{}'); }catch(e){}
-    all[key]={formType:currentCase.formType||'', savedAt:new Date().toISOString(), data:currentCase};
-    localStorage.setItem('uscis.savedCases',JSON.stringify(all));
-    loadSaved(); $('parseMsg').innerHTML='<div class="ok">✓ Saved “'+esc(key)+'” in this browser.</div>';
+    var all=getSaved();
+    var prev=all[key];
+    /* keep a short snapshot history so a later paste can be diffed (B2) */
+    var snapshots=(prev && prev.snapshots? prev.snapshots.slice(-5) : []);
+    if(prev && prev.data) snapshots.push({at:prev.savedAt||new Date().toISOString(), data:prev.data});
+    all[key]={formType:currentCase.formType||'', savedAt:new Date().toISOString(), snapshots:snapshots, data:currentCase};
+    setSaved(all);
+    loadSaved();
+    renderDiffBlock(currentCase);
+    $('parseMsg').innerHTML='<div class="ok">✓ Saved “'+esc(key)+'” in this browser'+(snapshots.length?' (kept '+snapshots.length+' earlier snapshot(s) for change tracking)':'')+'.</div>';
   });
   $('useAsPriorityBtn').addEventListener('click',function(){
     if(!currentCase) return;
@@ -862,15 +1332,16 @@ function setCategory(cat){
     if(navigator.clipboard) navigator.clipboard.writeText(bm).then(function(){ $('bmMsg').textContent='Copied — create a bookmark with this as the URL.'; });
   });
 
-  loadSaved();
-  renderPredictor();
-})();
-})();
-</script>
-</body>
-</html>
-ookmarkletBtn').addEventListener('click',function(){
-    if(navigator.clipboard) navigator.clipboard.writeText(bm).then(function(){ $('bmMsg').textContent='Copied — create a bookmark with this as the URL.'; });
+  /* saved-case backup + dashboard */
+  $('exportCasesBtn').addEventListener('click', exportCases);
+  $('importCasesBtn').addEventListener('click', function(){ $('importCasesFile').click(); });
+  $('importCasesFile').addEventListener('change', function(){
+    if(this.files && this.files[0]) importCases(this.files[0]);
+    this.value='';
+  });
+  $('maskToggle').addEventListener('change', function(){
+    $('casesMsg').innerHTML='';
+    loadSaved();
   });
 
   loadSaved();
