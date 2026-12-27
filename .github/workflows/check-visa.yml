@@ -26,10 +26,10 @@ jobs:
               -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" \
               -H "Accept-Language: en-US,en;q=0.5" \
               "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-december-2026.html" || true
-            echo "=== Playwright Chromium ==="
-            pip install -q playwright
+            echo "=== Playwright + alternatives ==="
+            pip install -q playwright cloudscraper
             python3 -m playwright install chromium --with-deps 2>/dev/null
-            python3 probe_playwright.py 2>&1 || echo "Playwright: failed"
+            python3 probe_playwright.py 2>&1 || echo "Probe: failed"
           } > waf_probe.txt 2>&1
       - run: python -m unittest discover -s tests
       - run: python fetch_bulletins.py
