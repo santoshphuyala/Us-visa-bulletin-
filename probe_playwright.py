@@ -1,51 +1,38 @@
-"""Temporary probe: test curl-impersonate and stealth Playwright for WAF bypass."""
+"""Temporary probe: test proxy services for WAF bypass."""
 import subprocess
-
-from playwright.sync_api import sync_playwright
 
 URL = "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-december-2026.html"
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-# 1. curl-impersonate
-print("=== curl-impersonate ===")
-try:
+proxies = {
+    "codetabs": f"https://api.codetabs.com/v1/proxy?quest={URL}",
+    "corsproxy": f"https://corsproxy.io/?url={URL}",
+    "allorigins": f"https://api.allorigins.win/raw?url={URL}",
+    "thingproxy": f"https://thingproxy.freeboard.io/fetch/{URL}",
+}
+
+for name, proxy_url in proxies.items():
+    print(f"=== {name} ===")
     r = subprocess.run(
-        ["curl-impersonate-chrome", "-s", "-o", "/dev/null", "-w", "%{http_code}",
-         "-A", UA, "-L", "--max-time", "40", URL],
+        ["curl", "-s", "-o", "/tmp/proxy_out.txt", "-w", "%{http_code}",
+         "-A", UA, "-L", "--max-time", "30", proxy_url],
         capture_output=True, text=True,
     )
-    print(f"curl-impersonate: HTTP {r.stdout}")
-    if r.returncode != 0:
-        print(f"  stderr: {r.stderr[:200]}")
-except FileNotFoundError:
-    print("curl-impersonate: not installed")
-
-# 2. Stealth Playwright with xvfb + longer wait
-print("=== Playwright stealth (xvfb, 30s wait) ===")
-try:
-    with sync_playwright() as p:
-        b = p.chromium.launch(
-            headless=False,
-            args=[
-                "--no-sandbox",
-                "--disable-blink-features=AutomationControlled",
-                "--disable-dev-shm-usage",
-            ],
-        )
-        ctx = b.new_context(
-            user_agent=UA,
-            viewport={"width": 1920, "height": 1080},
-        )
-        # Remove webdriver flag
-        ctx.add_init_script(
-            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
-        )
-        pg = ctx.new_page()
-        pg.goto(URL, timeout=60000)
-        pg.wait_for_timeout(30000)
-        title = pg.title()
-        tables = pg.eval_on_selector_all("table", "els => els.length")
-        print(f"Playwright stealth: title={title!r}, tables={tables}")
-        b.close()
-except Exception as e:
-    print(f"Playwright stealth: failed: {e}")
+    status = r.stdout.strip()
+    size = 0
+    try:
+        with open("/tmp/proxy_out.txt") as f:
+            size = len(f.read())
+    except Exception:
+        pass
+    # Check if content looks like the actual bulletin (not a Cloudflare block)
+    has_bulletin = False
+    try:
+        with open("/tmp/proxy_out.txt") as f:
+            content = f.read()
+            has_bulletin = "visa-bulletin" in content.lower() or "<table" in content.lower()
+    except Exception:
+        pass
+    print(f"{name}: HTTP {status}, size={size}, has_bulletin={has_bulletin}")
+    if has_bulletin:
+        print(f"  *** {name} WORKS ***")
