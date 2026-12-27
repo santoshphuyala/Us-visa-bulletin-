@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visa Bulletin Tracker</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f4;--card:#fff;--ink:#14243a;--mute:#5b6b7f;--line:#cdd5de;--acc:#1f4e8c;--ok:#1d7a52;--bad:#b3362c;--warn:#b8860b;--info:#1e6fa8}
+@media(prefers-color-scheme:dark){:root{--bg:#101a28;--card:#182537;--ink:#e6edf5;--mute:#9fb0c4;--line:#31435b;--acc:#7fb0ee;--ok:#5fd0a0;--bad:#ff8a7e;--warn:#e0b341;--info:#5fa8d8}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:14px}h1{font:700 26px Georgia,serif;margin:6px 0}h2{font:700 18px Georgia,serif;margin:0 0 8px}h3{font:600 14px Georgia,serif;margin:10px 0 6px;color:var(--mute)}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px;max-width:100%}
+button{cursor:pointer;border-color:var(--acc);color:var(--acc)}button:hover{background:var(--acc);color:#fff}textarea{width:100%}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0;align-items:center}.scroll{overflow:auto;max-height:340px}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:5px;text-align:left;white-space:nowrap}
+.mute{color:var(--mute);font-size:13px}.ok{color:var(--ok)}.bad{color:var(--bad)}.warn{color:var(--warn)}.info{color:var(--info)}
+#big{font:700 30px Georgia,serif}#alert{display:none;border:2px solid var(--bad)}
+svg{width:100%;height:120px}svg.trend{height:180px}svg.bar{height:160px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.grid2{grid-template-columns:1fr}}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600}
+.badge.c{background:rgba(29,122,82,.15);color:var(--ok)}.badge.u{background:rgba(179,54,44,.15);color:var(--bad)}.badge.d{background:rgba(30,111,168,.15);color:var(--info)}
+.stat-card{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px;text-align:center}.stat-card .v{font:700 22px Georgia,serif;color:var(--acc)}.stat-card .l{font-size:11px;color:var(--mute);text-transform:uppercase}
+.lang-switch{float:right;font-size:13px}.lang-switch select{padding:3px 6px;font-size:13px}
+</style></head><body><main>
+<h1>Visa Bulletin Tracker<span class="lang-switch"><select id="lang" onchange="setLang(this.value)"><option value="en">EN</option><option value="es">ES</option><option value="ne">NE</option></select></span></h1>
+<div class="mute"><span id="t_saved"></span></div>
+<section id="alert"></section>
+
+<!-- Priority Date + AI Assistant (enhanced) -->
+<section><h2 id="t_priority">My priority date</h2>
+<div class="row"><select id="type"><option value="FAD">Final Action Dates</option><option value="DF">Dates for Filing</option></select>
+<select id="cat"></select><select id="area"></select>
+<label id="t_pd_label">Priority date <input type="date" id="pd"></label></div>
+<div id="big"></div><div id="summary"></div>
+<div class="grid2">
+<div><h3 id="t_trend">Bulletin movement trend</h3><svg id="chart" class="bar" viewBox="0 0 600 160" preserveAspectRatio="none"></svg></div>
+<div><h3 id="t_rank">Position in line</h3><div id="rank"></div></div>
+</div>
+<div class="row"><button onclick="ai()" id="t_ai_btn">Write AI summary</button><input type="password" id="key" placeholder="Anthropic API key (not saved)" style="flex:1"></div>
+<div id="aiOut" style="white-space:pre-wrap"></div></section>
+
+<!-- Compare With Similar Cases -->
+<section><h2 id="t_compare">Compare with similar cases</h2>
+<div class="mute" id="t_compare_sub">See how all categories are moving for your selected area and chart type.</div>
+<div class="scroll"><table id="compare"></table></div></section>
+
+<!-- Processing Time Trends -->
+<section><h2 id="t_proc">Processing time trends</h2>
+<div class="mute" id="t_proc_sub">Average wait time (months from earliest record to latest) by category, from your synced data.</div>
+<div class="scroll"><table id="proc"></table></div></section>
+
+<!-- Status Explorer -->
+<section><h2 id="t_status">Status explorer</h2>
+<div class="mute" id="t_status_sub">Distribution of Current (C), Unavailable (U), and dated values across all categories.</div>
+<div class="grid2"><div><div id="statusBars"></div></div><div><div id="statusTable"></div></div></div></section>
+
+<!-- Add monthly bulletin -->
+<section><h2 id="t_add">Add a monthly bulletin</h2>
+<div class="row"><a href="https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin.html" target="_blank" rel="noopener" id="t_official">Open official bulletins</a></div>
+<div class="row"><input id="src" placeholder="Raw GitHub link to bulletins.json" style="flex:1"><button onclick="sync()" id="t_sync">Sync now</button></div>
+<div class="mute" id="t_paste_sub">Copy one table (category rows with all five country columns) and paste it below.</div>
+<div class="row"><label id="t_bm_label">Bulletin month <input type="month" id="bm" min="2015-01"></label><select id="bt"><option value="FAD">Final Action</option><option value="DF">Filing</option></select></div>
+<textarea id="paste" rows="5" placeholder="F1  01SEP17  01SEP17  01SEP17  ..."></textarea>
+<div class="row"><button onclick="parse()" id="t_parse">Save pasted table</button><span id="msg"></span></div></section>
+
+<!-- Bulletin history -->
+<section><h2 id="t_hist">Bulletin history</h2><div class="mute" id="cover"></div>
+<div class="row"><button onclick="expJSON()" id="t_expjson">Back up JSON</button><button onclick="expXL()" id="t_expxl">Export Excel</button><label id="t_restore">Restore JSON or Excel <input type="file" id="file" accept=".json,.xlsx"></label></div>
+<div class="scroll"><table id="hist"></table></div></section>
+
+<!-- Case status -->
+<section><h2 id="t_cases">Case status</h2>
+<div class="mute" id="t_cases_sub">USCIS and NVC block automatic checks from a web page. Check on the official site, then record the result here.</div>
+<div class="row"><input id="cl" placeholder="Label"><input id="cr" placeholder="Receipt or case number"><select id="ca"><option>USCIS</option><option>NVC / Consular</option><option>DOL / PERM</option><option>EOIR / Court</option></select><button onclick="addCase()" id="t_addcase">Add case</button></div>
+<div id="cases"></div></section>
+
+<!-- Community Notes -->
+<section><h2 id="t_notes">Community notes</h2>
+<div class="mute" id="t_notes_sub">Share updates and notes about your case progress. Stored locally in your browser.</div>
+<div class="row"><textarea id="noteText" rows="3" placeholder="e.g. I-485 filed Oct 2024, received Dec 2024, now in processing..." style="flex:1"></textarea></div>
+<div class="row"><button onclick="addNote()" id="t_addnote">Add note</button></div>
+<div id="notes"></div></section>
+
+<!-- Reminders -->
+<section><h2 id="t_reminders">Reminders</h2>
+<div class="row"><span id="t_check_every">Check every</span> <input type="number" id="days" min="1" style="width:70px"> <span id="t_days">days</span> <button onclick="notifyOn()" id="t_notify">Allow notifications</button><button onclick="ics()" id="t_ics">Add to calendar</button></div>
+<div class="mute" id="t_rem_sub">In-page alerts work only while this file is open. The calendar reminder works even when it is closed.</div></section>
+</main><script>
+const $=id=>document.getElementById(id),KEY='vbt1';
+const CATS=['F1','F2A','F2B','F3','F4','EB1','EB2','EB3','EB3 Other Workers','EB4','Religious Workers','EB5 Unreserved','EB5 Rural','EB5 High Unemployment','EB5 Infrastructure'];
+const AREAS=['All other (incl. Nepal)','China','India','Mexico','Philippines'];
+let S={records:[],cases:[],notes:[],set:{type:'FAD',cat:'F4',area:AREAS[0],pd:'',days:7,bulletinCheck:0,lang:'en',src:'https://raw.githubusercontent.com/santoshphuyala/Us-visa-bulletin-/main/bulletins.json'}};
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d)S=d}catch(e){t('Saved data could not be read.')}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S));$('t_saved').textContent=T.saved+' '+new Date().toLocaleTimeString()}catch(e){$('t_saved').textContent=T.saveFail}}
+const MON='JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ');
+function iso(t){if(t==='C'||t==='U')return t;const y=+t.slice(5);return `${y>60?1900+y:2000+y}-${String(MON.indexOf(t.slice(2,5))+1).padStart(2,'0')}-${t.slice(0,2)}`}
+function category(l){const s=l.toLowerCase();let m=s.match(/^f[1-4][ab]?/);if(m)return m[0].toUpperCase();
+if(/other workers/.test(s))return'EB3 Other Workers';if(/religious/.test(s))return'Religious Workers';
+if(/rural/.test(s))return'EB5 Rural';if(/unemployment/.test(s))return'EB5 High Unemployment';if(/infrastructure/.test(s))return'EB5 Infrastructure';
+if(/unreserved|5th/.test(s))return'EB5 Unreserved';m=s.match(/^([1-4])(st|nd|rd|th)/);return m?'EB'+m[1]:null}
+function put(r){S.records=S.records.filter(x=>!(x.m===r.m&&x.type===r.type&&x.cat===r.cat&&x.area===r.area));S.records.push(r)}
+function parse(){const m=$('bm').value,text=$('paste').value,re=/(?<![\w.])(\d{2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\d{2}|C|U)(?![\w.])/g;
+if(!m||m<'2015-01')return $('msg').textContent=T.chooseMonth;
+let t,end=0,v=[],label='',n=0;while((t=re.exec(text))){if(!v.length)label=text.slice(end,t.index).trim().split('\n').pop().trim();v.push(t[1]);end=re.lastIndex;
+if(v.length===5){const c=category(label);if(c){v.forEach((d,i)=>put({m,type:$('bt').value,cat:c,area:AREAS[i],date:iso(d)}));n++}v=[]}}
+$('msg').textContent=n?T.savedN.replace('N',n):T.noRows;if(n){$('paste').value='';save();render()}}
+const day=d=>Date.parse(d)/864e5,shift=(m,n)=>{const d=new Date(m+'-15');d.setMonth(d.getMonth()+n);return d.toISOString().slice(0,7)};
+function series(){const s=S.set;return S.records.filter(r=>r.type===s.type&&r.cat===s.cat&&r.area===s.area).sort((a,b)=>a.m.localeCompare(b.m))}
+const isDate=r=>r&&r.date.length>1;
+function move(a,b){if(!b)return T.noData;if(!isDate(a)||!isDate(b))return`${b.date} → ${a.date}`;const d=day(a.date)-day(b.date);return d>0?T.adv.replace('D',d):d<0?T.ret.replace('D',-d):T.noMove}
+let facts='';
+
+// ===== Multi-language =====
+const I18N={
+en:{saved:'Data saves automatically.',saveFail:'Auto-save failed. Back up JSON now.',priority:'My priority date',pd_label:'Priority date',
+trend:'Bulletin movement trend',rank:'Position in line',compare:'Compare with similar cases',compare_sub:'See how all categories are moving for your selected area and chart type.',
+proc:'Processing time trends',proc_sub:'Average wait time (months from earliest to latest record) by category, from your synced data.',
+status:'Status explorer',status_sub:'Distribution of Current (C), Unavailable (U), and dated values across all categories.',
+add:'Add a monthly bulletin',official:'Open official bulletins',sync:'Sync now',paste_sub:'Copy one table (category rows with all five country columns) and paste it below.',
+bm_label:'Bulletin month',parse:'Save pasted table',hist:'Bulletin history',expjson:'Back up JSON',expxl:'Export Excel',restore:'Restore JSON or Excel',
+cases:'Case status',cases_sub:'USCIS and NVC block automatic checks from a web page. Check on the official site, then record the result here.',
+addcase:'Add case',notes:'Community notes',notes_sub:'Share updates and notes about your case progress. Stored locally in your browser.',
+addnote:'Add note',reminders:'Reminders',check_every:'Check every',days:'days',notify:'Allow notifications',ics:'Add to calendar',rem_sub:'In-page alerts work only while this file is open. The calendar reminder works even when it is closed.',
+ai_btn:'Write AI summary',noDataYet:'No data yet',addBulletin:'Add a bulletin below to see movement and forecast.',
+latest:'Latest bulletin',prevMonth:'Previous month',prevYear:'Previous year',enterPD:'Enter your priority date',
+current:'Your date is current',notYet:'Not yet current',forecast:'Forecast (average',daysMonth:'days a month):',
+in3m:'in 3 months',in6m:'in 6 months',mayReach:'At that pace, your date may be reached in about',months:'months',
+noNetAdvance:'Forecast: no net advance in the past year, so no estimate',needsData:'Forecast: needs at least 3 dated months',
+uncertain:'The forecast is a simple trend, not an official prediction.',
+rankLabel:'Your priority date',rankBehind:'days behind current bulletin',rankCurrent:'Your priority date is current',rankNoPD:'Enter a priority date to see your position',
+monthsWait:'months of data',avgRate:'avg',advance:'advance',retrogress:'retrogress',noMove:'no movement',noData:'no data saved',
+savedN:'Saved N categories. Check them against the official table.',noRows:'No complete rows found. Include all five country columns.',
+chooseMonth:'Choose a month from January 2015.',syncedTo:'Synced to',syncFail:'Sync failed. Check the link and your connection.',
+restoreDone:'Restore complete.',restoreFail:'Could not restore this file. Use a backup made by this tracker.',
+caseChanged:'Case status changed: ',delConfirm:'Delete this case and its history?',dueCases:'case(s) due for a status check.',
+newBulletin:'New visa bulletin loaded: ',checkBulletin:'Check whether a new bulletin is out.',
+status_c:'Current',status_u:'Unavailable',status_d:'Dated',total:'Total',months_data:'months of data',
+noNotes:'No notes yet. Add your first note above.',delNote:'Delete'},
+es:{saved:'Los datos se guardan automáticamente.',saveFail:'Guardado automático falló. Haz una copia de JSON ahora.',priority:'Mi fecha de prioridad',pd_label:'Fecha de prioridad',
+trend:'Tendencia de movimiento del boletín',rank:'Posición en la fila',compare:'Comparar con casos similares',compare_sub:'Ve cómo se mueven todas las categorías para tu área y tipo de tabla seleccionados.',
+proc:'Tendencias de tiempo de procesamiento',proc_sub:'Tiempo de espera promedio (meses desde el registro más antiguo al más reciente) por categoría, de tus datos sincronizados.',
+status:'Explorador de estado',status_sub:'Distribución de Actual (C), No disponible (U) y valores con fecha en todas las categorías.',
+add:'Añadir un boletín mensual',official:'Abrir boletines oficiales',sync:'Sincronizar ahora',paste_sub:'Copia una tabla (filas de categoría con las cinco columnas de países) y pégala abajo.',
+bm_label:'Mes del boletín',parse:'Guardar tabla pegada',hist:'Historial del boletín',expjson:'Copia JSON',expxl:'Exportar Excel',restore:'Restaurar JSON o Excel',
+cases:'Estado del caso',cases_sub:'USCIS y NVC bloquean verificaciones automáticas desde una página web. Verifica en el sitio oficial y registra el resultado aquí.',
+addcase:'Añadir caso',notes:'Notas de la comunidad',notes_sub:'Comparte actualizaciones y notas sobre el progreso de tu caso. Guardado localmente en tu navegador.',
+addnote:'Añadir nota',reminders:'Recordatorios',check_every:'Verificar cada',days:'días',notify:'Permitir notificaciones',ics:'Añadir al calendario',rem_sub:'Las alertas en página funcionan solo mientras este archivo esté abierto. El recordatorio del calendario funciona incluso cuando está cerrado.',
+ai_btn:'Escribir resumen de IA',noDataYet:'Sin datos aún',addBulletin:'Añade un boletín abajo para ver el movimiento y el pronóstico.',
+latest:'Boletín más reciente',prevMonth:'Mes anterior',prevYear:'Año anterior',enterPD:'Introduce tu fecha de prioridad',
+current:'Tu fecha está al día',notYet:'No está al día aún',forecast:'Pronóstico (promedio',daysMonth:'días por mes):',
+in3m:'en 3 meses',in6m:'en 6 meses',mayReach:'A ese ritmo, tu fecha podría alcanzarse en aproximadamente',months:'meses',
+noNetAdvance:'Pronóstico: no hay avance neto en el último año, sin estimación',needsData:'Pronóstico: necesita al menos 3 meses con fechas',
+uncertain:'El pronóstico es una tendencia simple, no una predicción oficial.',
+rankLabel:'Tu fecha de prioridad',rankBehind:'días detrás del boletín actual',rankCurrent:'Tu fecha de prioridad está al día',rankNoPD:'Introduce una fecha de prioridad para ver tu posición',
+monthsWait:'meses de datos',avgRate:'promedio',advance:'avance',retrogress:'retroceso',noMove:'sin movimiento',noData:'sin datos guardados',
+savedN:'Guardadas N categorías. Comprueba con la tabla oficial.',noRows:'No se encontraron filas completas. Incluye las cinco columnas de países.',
+chooseMonth:'Elige un mes desde enero de 2015.',syncedTo:'Sincronizado hasta',syncFail:'Sincronización falló. Revisa el enlace y tu conexión.',
+restoreDone:'Restauración completa.',restoreFail:'No se pudo restaurar este archivo. Usa una copia hecha por este rastreador.',
+caseChanged:'El estado del caso cambió: ',delConfirm:'¿Eliminar este caso y su historial?',dueCases:'caso(s) vencido para verificación.',
+newBulletin:'Nuevo boletín de visas cargado: ',checkBulletin:'Verifica si hay un boletín nuevo.',
+status_c:'Actual',status_u:'No disponible',status_d:'Con fecha',total:'Total',months_data:'meses de datos',
+noNotes:'Aún no hay notas. Añade tu primera nota arriba.',delNote:'Eliminar'},
+ne:{saved:'डिटा एकदम स्वचालित रूपमा保存 हुन्छ।',saveFail:'स्वचालित सञ्चय असफल भयो। فورًا JSON backup लिनुहोस्।',priority:'मेरो प्राथमिकता दिन',pd_label:'प्राथमिकता दिन',
+trend:'बुलेटिन 움직हरूको เทรन्ड',rank:'लाइनमा अवस्थिति',compare:'समान केसहरूसँग तुलना',compare_sub:' तपाईंले छनौट गरेको क्षेत्र र चार्ट प्रकारको लागि सबै वर्गीकरणहरू कसरी移动 हुन्छन् हेर्नुहोस्।',
+proc:'प्रोसेसिङ समय เทรन्ड',proc_sub:'वर्गीकरण अनुसार औसत पर्खाइ समय (पुरानाରێक्orden नवीनतम सम्मको महिनाहरू), तपाईंको sync dataबाट।',
+status:'स्टेटलस एक्सप्लोरर',status_sub:'Current (C), Unavailable (U), र dated values को वितरण सबै वर्गीकरणहरूमा।',
+add:'मासिक बुलेटिन新增 गर्नुहोस्',official:'अनलाइन बुलेटिनहरूเปิด गर्नुहोस्',sync:'अभी sync गर्नुहोस्',paste_sub:'एक टेबल कपी (सत्र category rows with पायँ g column) र तल paste गर्नुहोस्।',
+bm_label:'बुलेटिन महिना',parse:'पेस्ट टेबल Save गर्नुहोस्',hist:'बुलेटिन इतिहास',expjson:'JSON backup लिनुहोस्',expxl:'Excel export गर्नुहोस्',restore:'JSON वा Excel restore गर्नुहोस्',
+cases:'केस स्टेटलस',cases_sub:'USCIS र NVC ले web page बाट automated checks थुपार्छन्। आधिकारिक साइटमा जाँच्नुहोस्, त्यसपछि यसमा record गर्नुहोस्।',
+addcase:'केस新增 गर्नुहोस्',notes:'कम्युनिटी नोटहरू',notes_sub:' तपाईंको केस प्रगतिको बारेमा अपडेट र नोटहरू share गर्नुहोस्। तपाईंको browser मा local रूपमा store हुन्छ।',
+addnote:'नोट新增 गर्नुहोस्',reminders:'reminders',check_every:'Check गर्नुहोस् प्रत्येक',days:'days',notify:'notifications allow गर्नुहोस्',ics:'calendar मा add गर्नुहोस्',rem_sub:'in-page alerts仅 जब यो फाइल खुला हुन्छ। calendar reminder जब यो बन्द हुन्छ तब पनि काम गर्छ।',
+ai_btn:'AI summary लेख्नुहोस्',noDataYet:'अभी कुनै data छैन',addBulletin:'movement र forecast हेर्न तल एक बुलेटिन新增 गर्नुहोस्।',
+latest:'नवीनतम बुलेटिन',prevMonth:'परिछेदी महिना',prevYear:'परिछेदी वर्ष',enterPD:'तपाईंको प्राथमिकता दिन लगइन गर्नुहोस्',
+current:'तपाईंको दिन current छ',notYet:'अभी current छैन',forecast:'forecast (average',daysMonth:'days per month):',
+in3m:'3 महिनामा',in6m:'6 महिनामा',mayReach:'यस गतिमा, तपाईंको दिन लगभग',months:'months' मा पहुँचिन्छ',
+noNetAdvance:'forecast: past year मा net advance छैन, कभि estimate छैन',needsData:'forecast:至少 3 dated months को आवश्यकता छ',
+uncertain:'यो forecast एक सरल trend हो, आधिकारिक prediction होइन।',
+rankLabel:'तपाईंको प्राथमिकता दिन',rankBehind:'current bulletin पछाडि days',rankCurrent:'तपाईंको प्राथमिकता दिन current छ',rankNoPD:'तपाईंको अवस्थिति हेर्न प्राथमिकता दिन लगइन गर्नुहोस्',
+monthsWait:'months data',avgRate:'avg',advance:'advance',retrogress:'retrogress',noMove:'movement छैन',noData:'data saved छैन',
+savedN:'N categories saved। आधिकारिक टेबलसँग जाँच्नुहोस्।',noRows:'कुनै पूर्ण rows मिलेको छैन। सबै pancha country columns समावेश गर्नुहोस्।',
+chooseMonth:'january 2015 देखि एक महिना छनौट गर्नुहोस्।',syncedTo:'synced to',syncFail:'sync failed। लिंक र connection जाँच्नुहोस्।',
+restoreDone:'restore complete।',restoreFail:'यस फाइल restore गर्न सकिएन। यो tracker ले बनाएको backup प्रयोग गर्नुहोस्।',
+caseChanged:'case status परिवर्तन भयो: ',delConfirm:'यो case र यसको history  हटाउनुहोस्?',dueCases:'case(s) status check को लागि due।',
+newBulletin:'new visa bulletin loaded: ',checkBulletin:' कुनै नयाँ बुलेटिन आएको जाँच्नुहोस्।',
+status_c:'Current',status_u:'Unavailable',status_d:'Dated',total:'Total',months_data:'months data',
+noNotes:'अभी कुनै notes छैन।  oben आफ्नो पहिलो नोट新增 गर्नुहोस्।',delNote:'हटाउनुहोस्'}
+};
+let T=I18N.en;
+function setLang(l){S.set.lang=l;document.documentElement.lang=l;T=I18N[l];applyLang()}
+function applyLang(){
+const map={t_saved:T.saved,t_priority:T.priority,t_pd_label:T.pd_label,t_trend:T.trend,t_rank:T.rank,
+t_compare:T.compare,t_compare_sub:T.compare_sub,t_proc:T.proc,t_proc_sub:T.proc_sub,t_status:T.status,t_status_sub:T.status_sub,
+t_add:T.add,t_official:T.official,t_sync:T.sync,t_paste_sub:T.paste_sub,t_bm_label:T.bm_label,t_parse:T.parse,
+t_hist:T.hist,t_expjson:T.expjson,t_expxl:T.expxl,t_restore:T.restore,t_cases:T.cases,t_cases_sub:T.cases_sub,
+t_addcase:T.addcase,t_notes:T.notes,t_notes_sub:T.notes_sub,t_addnote:T.addnote,t_reminders:T.reminders,
+t_check_every:T.check_every,t_days:T.days,t_notify:T.notify,t_ics:T.ics,t_rem_sub:T.rem_sub,t_ai_btn:T.ai_btn};
+for(const[k,v]of Object.entries(map))$('k'in{})||($(k)&&($(k).textContent=v));
+document.querySelectorAll('button').forEach(b=>{const t=b.textContent;Object.values(T).forEach(v=>{if(v===t)return;});});
+$('lang').value=l||S.set.lang||'en';render();
+}
+
+// ===== Enhanced analysis with trend chart + ranking =====
+function analyse(){const a=series(),l=a.at(-1),pd=S.set.pd;
+$('chart').innerHTML='';
+if(!l){$('big').textContent=T.noDataYet;$('summary').textContent=T.addBulletin;$('rank').innerHTML=T.rankNoPD;facts='';return}
+const at=m=>a.find(r=>r.m===m),out=[`${T.latest} ${l.m}: ${l.date==='C'?T.current:l.date==='U'?T.status_u:l.date}`,`${T.prevMonth}: ${move(l,at(shift(l.m,-1)))}`,`${T.prevYear}: ${move(l,at(shift(l.m,-12)))}`];
+const cur=pd&&(l.date==='C'||(isDate(l)&&pd<l.date));
+$('big').innerHTML=!pd?T.enterPD:cur?`<span class="ok">${T.current}</span>`:`<span class="bad">${T.notYet}</span>`;
+
+// Forecast
+const w=a.filter(r=>isDate(r)&&r.m>=shift(l.m,-12)&&r.m<=l.m),f=w[0];
+if(isDate(l)&&w.length>2){const months=(new Date(l.m).getFullYear()-new Date(f.m).getFullYear())*12+new Date(l.m).getMonth()-new Date(f.m).getMonth(),rate=(day(l.date)-day(f.date))/months;
+if(rate>0){const p=n=>new Date((day(l.date)+rate*n)*864e5).toISOString().slice(0,10);
+out.push(`${T.forecast} ${Math.round(rate)} ${T.daysMonth} ${T.in3m}: ${p(3)}, ${T.in6m}: ${p(6)}`);
+if(pd&&!cur)out.push(`${T.mayReach} ${Math.floor((day(pd)-day(l.date))/rate)+1} ${T.months}`)}
+else out.push(T.noNetAdvance)}else out.push(T.needsData)}
+facts=out.join('\n');
+$('summary').innerHTML=out.map(x=>`<div>${esc(x)}</div>`).join('')+`<div class="mute">${T.uncertain}</div>`;
+
+// Trend bar chart
+drawTrendChart(a);
+
+// Ranking / position in line
+drawRanking(a,l,pd);
+}
+
+function drawTrendChart(a){
+const q=a.filter(isDate);if(q.length<2)return;
+const w=40,gap=8,maxW=560;
+const vals=q.map(r=>day(r.date));
+const lo=Math.min(...vals),hi=Math.max(...vals);
+const span=hi-lo||1;
+const barW=(maxW-gap*(q.length-1))/q.length;
+let bars='';
+q.forEach((r,i)=>{
+const x=i*(barW+gap);
+const y=150-((day(r.date)-lo)/span)*130;
+const color=i===q.length-1?'var(--acc)':'var(--mute)';
+bars+=`<rect x="${x}" y="${y}" width="${barW}" height="${150-y}" fill="${color}" rx="2" opacity="${i===q.length-1?1:0.5}"/>`;
+bars+=`<text x="${x+barW/2}" y="165" text-anchor="middle" font-size="9" fill="var(--mute)">${r.m.slice(5)}</text>`;
+});
+$('chart').innerHTML=bars;
+}
+
+function drawRanking(a,l,pd){
+if(!pd){$('rank').innerHTML=T.rankNoPD;return}
+if(l.date==='C'){$('rank').innerHTML=`<div class="ok" style="text-align:center">${T.rankCurrent}</div>`;return}
+if(!isDate(l)){$('rank').innerHTML=`<div class="mute">${esc(l.date)}</div>`;return}
+const diff=day(l.date)-day(pd);
+const html=`<div class="stat-card"><div class="v">${diff>0?diff:0}</div><div class="l">${T.rankBehind}</div></div>
+<div class="mute" style="margin-top:6px">${T.rankLabel}: ${pd} → ${l.date}</div>`;
+$('rank').innerHTML=html;
+}
+
+// ===== Compare With Similar Cases =====
+function renderCompare(){
+const s=S.set;
+const rows=CATS.map(cat=>{
+const recs=S.records.filter(r=>r.type===s.type&&r.cat===cat&&r.area===s.area).sort((a,b)=>a.m.localeCompare(b.m));
+const latest=recs.at(-1);
+const prev=recs.at(-2);
+const d=latest?move(latest,prev):'—';
+return `<tr><td><b>${esc(cat)}</b></td><td>${latest?esc(latest.date):'—'}</td><td>${d}</td></tr>`;
+});
+$('compare').innerHTML=`<tr><th>${T.status}</th><th>${T.latest}</th><th>${T.prevMonth}</th></tr>`+rows.join('');
+}
+
+// ===== Processing Time Trends =====
+function renderProc(){
+const s=S.set;
+const rows=CATS.map(cat=>{
+const recs=S.records.filter(r=>r.type===s.type&&r.cat===cat&&r.area===s.area&&isDate(r)).sort((a,b)=>a.m.localeCompare(b.m));
+if(recs.length<2)return null;
+const first=recs[0],last=recs.at(-1);
+const months=(new Date(last.m).getFullYear()-new Date(first.m).getFullYear())*12+new Date(last.m).getMonth()-new Date(first.m).getMonth();
+const daysDiff=day(last.date)-day(first.date);
+const rate=months>0?(daysDiff/months):0;
+return `<tr><td><b>${esc(cat)}</b></td><td>${recs.length}</td><td>${months}</td><td>${Math.round(rate)}</td></tr>`;
+}).filter(Boolean);
+$('proc').innerHTML=`<tr><th>${T.status}</th><th>${T.months_data}</th><th>${T.monthsWait}</th><th>${T.avgRate} (${T.days}/mo)</th></tr>`+rows.join('');
+}
+
+// ===== Status Explorer =====
+function renderStatus(){
+const s=S.set;
+const cats=CATS.filter(cat=>S.records.some(r=>r.type===s.type&&r.cat===cat));
+const total=cats.length||1;
+let bars='',tbl='';
+const cCount=cats.filter(c=>S.records.some(r=>r.type===s.type&&r.cat===c&&r.area===s.area&&r.date==='C')).length;
+const uCount=cats.filter(c=>S.records.some(r=>r.type===s.type&&r.cat===c&&r.area===s.area&&r.date==='U')).length;
+const dCount=cats.length-cCount-uCount;
+bars=`<div class="row" style="gap:4px;margin-bottom:8px">
+<div class="stat-card" style="flex:1"><div class="v" style="color:var(--ok)">${cCount}</div><div class="l">${T.status_c}</div></div>
+<div class="stat-card" style="flex:1"><div class="v" style="color:var(--bad)">${uCount}</div><div class="l">${T.status_u}</div></div>
+<div class="stat-card" style="flex:1"><div class="v" style="color:var(--info)">${dCount}</div><div class="l">${T.status_d}</div></div>
+</div>`;
+tbl=`<table><tr><th>${T.status}</th><th>${T.status_c}</th><th>${T.status_u}</th><th>${T.status_d}</th></tr>`;
+cats.forEach(cat=>{
+const rec=S.records.find(r=>r.type===s.type&&r.cat===cat&&r.area===s.area&&r.m===S.records.filter(r=>r.type===s.type&&r.cat===cat&&r.area===s.area).sort((a,b)=>a.m.localeCompare(b.m)).at(-1).m);
+const d=rec?rec.date:'—';
+const cls=d==='C'?'c':d==='U'?'u':'d';
+tbl+=`<tr><td><b>${esc(cat)}</b></td><td>${d==='C'?'<span class="badge c">C</span>':''}</td><td>${d==='U'?'<span class="badge u">U</span>':''}</td><td>${d!=='C'&&d!=='U'?esc(d):'<span class="mute">—</span>'}</td></tr>`;
+});
+$('statusBars').innerHTML=bars;
+$('statusTable').innerHTML=tbl;
+}
+
+// ===== AI Assistant (enhanced) =====
+async function ai(){const key=$('key').value.trim(),o=$('aiOut');if(!facts)return o.textContent=T.addBulletin;
+const compareData=CATS.filter(c=>S.records.some(r=>r.type===S.set.type&&r.cat===c&&r.area===S.set.area)).map(c=>{
+const rec=S.records.filter(r=>r.type===S.set.type&&r.cat===c&&r.area===S.set.area).sort((a,b)=>a.m.localeCompare(b.m)).at(-1);
+return rec?`${c}: ${rec.date}`:null;
+}).filter(Boolean).join('\n');
+const prompt=`You are a visa bulletin expert. Summarise the following US ${S.set.type} visa bulletin data for ${S.set.cat}, ${S.set.area}, in 6 plain sentences. Cover: (1) current status, (2) month-over-month and year-over-year movement, (3) forecast, (4) how this category compares to others, (5) any notable trends, (6) a caveat that predictions are uncertain. Use only these facts:\n\n${facts}\n\nComparison with other categories:\n${compareData}`;
+if(!key){try{await navigator.clipboard.writeText(prompt);o.textContent=T.syncedTo+' '+new Date().toLocaleTimeString()+' (prompt copied)'}catch(e){o.textContent=prompt}return}
+o.textContent=T.syncedTo+'...';try{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:2000,messages:[{role:'user',content:prompt}]})});
+const j=await r.json();if(!r.ok)throw Error(j.error?.message);o.textContent=j.content.filter(c=>c.type==='text').map(c=>c.text).join('')}catch(e){o.textContent='AI summary failed: '+e.message}}
+
+// ===== Case status =====
+function addCase(){const r=$('cr').value.trim();if(!r)return;S.cases.push({id:Date.now(),label:$('cl').value,receipt:r,agency:$('ca').value,history:[],checked:0});$('cl').value=$('cr').value='';save();render()}
+function openCase(i){const c=S.cases[i];navigator.clipboard?.writeText(c.receipt).catch(()=>{});window.open(c.agency==='USCIS'?'https://egov.uscis.gov/':c.agency==='NVC / Consular'?'https://ceac.state.gov/CEACStatTracker/Status.aspx':c.agency==='DOL / PERM'?'https://flag.dol.gov/':'https://acis.eoir.justice.gov/','_blank')}
+function update(i){const c=S.cases[i],v=$('st'+i).value.trim();if(!v)return;const old=c.history.at(-1)?.status;c.checked=Date.now();c.history.push({time:new Date().toISOString(),status:v});save();render();if(old&&old!==v)tell(T.caseChanged+(c.label||c.receipt))}
+function delCase(i){if(confirm(T.delConfirm)){S.cases.splice(i,1);save();render()}}
+function tell(t){$('alert').style.display='block';$('alert').textContent=t;if(window.Notification&&Notification.permission==='granted')new Notification(t)}
+function notifyOn(){window.Notification?Notification.requestPermission():alert(T.notify)}
+function due(){const lim=Date.now()-S.set.days*864e5,n=S.cases.filter(c=>c.checked<lim).length,b=S.set.bulletinCheck<lim,last=S.records.map(r=>r.m).sort().at(-1),next=shift(new Date().toISOString().slice(0,7),1);
+const t=[];if(n)t.push(`${n} ${T.dueCases}`);if(b&&(!last||last<next))t.push(T.checkBulletin);if(t.length){tell(t.join(' '));S.set.bulletinCheck=Date.now();save()}}
+
+// ===== Community Notes =====
+function addNote(){const t=$('noteText').value.trim();if(!t)return;S.notes.unshift({id:Date.now(),text:t,time:new Date().toISOString()});$('noteText').value='';save();render()}
+function delNote(i){S.notes.splice(i,1);save();render()}
+
+// ===== Export / Restore =====
+function dl(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click()}
+const today=()=>new Date().toISOString().slice(0,10);
+function expJSON(){dl(`visa-backup-${today()}.json`,JSON.stringify(S,null,1),'application/json')}
+function expXL(){if(!window.XLSX)return alert(T.expxl);const wb=XLSX.utils.book_new(),add=(n,d)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(d),n);
+add('Records',[...S.records].sort((a,b)=>a.m.localeCompare(b.m)));const t={};S.records.forEach(r=>{const k=r.m+r.type+r.cat;(t[k]??={Month:r.m,Chart:r.type,Category:r.cat})[r.area]=r.date});add('Table',Object.values(t).sort((a,b)=>a.Month.localeCompare(b.Month)));
+add('Cases',S.cases.flatMap(c=>(c.history.length?c.history:[{}]).map(h=>({label:c.label,receipt:c.receipt,agency:c.agency,time:h.time,status:h.status}))));
+add('Notes',S.notes.map(n=>({text:n.text,time:n.time})))};XLSX.writeFile(wb,`visa-bulletin-${today()}.xlsx`)}
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.name.endsWith('.json')){const d=JSON.parse(await f.text());d.records.forEach(put);d.cases.forEach(c=>{if(!S.cases.some(x=>x.id===c.id))S.cases.push(c)});if(d.notes)d.notes.forEach(n=>{if(!S.notes.some(x=>x.id===n.id))S.notes.push(n)})}else{const wb=XLSX.read(await f.arrayBuffer());XLSX.utils.sheet_to_json(wb.Sheets.Records).forEach(r=>put({m:String(r.m),type:r.type,cat:r.cat,area:r.area,date:String(r.date)}))}save();render();tell(T.restoreDone)}catch(x){tell(T.restoreFail)}e.target.value=''};
+
+// ===== Render =====
+function render(){
+analyse();
+renderCompare();renderProc();renderStatus();
+const have=new Set(S.records.map(r=>r.m));let miss=[],end=new Date().toISOString().slice(0,7);for(let m='2015-01';m<=end;m=shift(m,1))if(!have.has(m))miss.push(m);
+$('cover').textContent=`${have.size} months saved. ${miss.length} missing since 2015-01${miss.length?', starting '+miss[0]:''}.`;
+$('hist').innerHTML='<tr><th>Month<th>Date<th>Change</tr>'+series().map((r,i,a)=>`<tr><td>${esc(r.m)}<td>${esc(r.date)}<td>${i?esc(move(r,a[i-1])):''}</td></tr>`).reverse().join('');
+$('cases').innerHTML=S.cases.map((c,i)=>`<hr><b>${esc(c.label)}</b> ${esc(c.receipt)} (${esc(c.agency)})<div class="row"><button onclick="openCase(${i})">Copy number and open site</button><input id="st${i}" placeholder="Status you saw"><button onclick="update(${i})">Save status</button><button onclick="delCase(${i})">Delete</button></div>${c.history.slice().reverse().map(h=>`<div class="mute">${esc(String(h.time).slice(0,10))}: ${esc(h.status)}</div>`).join('')}`).join('');
+$('notes').innerHTML=S.notes.length?S.notes.map((n,i)=>`<hr><div><b>${esc(String(n.time).slice(0,10))}</b> <span class="mute">${esc(String(n.time).slice(11,16))}</span><div>${esc(n.text)}</div><button onclick="delNote(${i})" style="font-size:12px;margin-top:4px">${T.delNote}</button></div>`).join(''):`<div class="mute">${T.noNotes}</div>`;
+}
+
+// ===== Calendar =====
+function ics(){const d=today().replace(/-/g,'');dl('visa-check.ics',['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//VisaTracker//EN','BEGIN:VEVENT','UID:visa-check@tracker','DTSTAMP:'+d+'T000000Z','DTSTART;VALUE=DATE:'+d,'RRULE:FREQ=DAILY;INTERVAL='+S.set.days,'SUMMARY:Check visa bulletin and case status','END:VEVENT','END:VCALENDAR'].join('\r\n'),'text/calendar')}
+
+// ===== Init =====
+$('cat').innerHTML=CATS.map(c=>`<option>${c}</option>`).join('');
+$('area').innerHTML=AREAS.map(c=>`<option>${c}</option>`).join('');
+['type','cat','area','pd','days'].forEach(k=>{$(k).value=S.set[k];$(k).onchange=()=>{S.set[k]=k==='days'?Math.max(1,+$(k).value||7):$(k).value;$('aiOut').textContent='';save();render()}});
+async function sync(){const u=$('src').value.trim();if(!u)return;S.set.src=u;save();try{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw 0;const d=await r.json(),before=S.records.map(x=>x.m).sort().at(-1);d.records.forEach(put);save();render();const now=S.records.map(x=>x.m).sort().at(-1);if(before&&now>before)tell(T.newBulletin+now);$('msg').textContent=T.syncedTo+' '+now}catch(e){$('msg').textContent=T.syncFail}}
+$('src').value=S.set.src||'';
+setLang(S.set.lang||'en');
+render();sync().then(due);setInterval(()=>sync().then(due),36e5);
+</script></body></html>
