@@ -1,6 +1,0 @@
-=== curl HTTP/1.1 ===
-HTTP 403
-=== seleniumbase UC ===
-=== seleniumbase UC ===
-seleniumbase UC: failed: 
- Element {table} was not found after 30 seconds!
