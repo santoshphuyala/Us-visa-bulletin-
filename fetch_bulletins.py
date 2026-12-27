@@ -9,6 +9,20 @@ NEW_FILE = "new_bulletin.txt"
 MONTHS = "january february march april may june july august september october november december".split()
 MON = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
 
+# Realistic browser headers: travel.state.gov returns HTTP 403 for requests
+# that don't look like a normal browser, so the User-Agent and Accept headers
+# below mimic Chrome to avoid being blocked.
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,"
+              "image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.5",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+}
+
 # Century pivot for two-digit years in bulletin dates. A 2-digit year greater
 # than this is read as 19yy, otherwise 20yy. Bulletin dates are all 2000s+, so
 # this is a guard against edge-case/legacy data rather than a live concern.
@@ -175,7 +189,7 @@ def main():
     today = dt.date.today()
     last = today.year * 12 + today.month  # zero-based index of next month
     s = requests.Session()
-    s.headers["User-Agent"] = "Mozilla/5.0 (personal visa bulletin checker)"
+    s.headers.update(HEADERS)
 
     new, errors, warnings = [], [], []
     fetched = set()
