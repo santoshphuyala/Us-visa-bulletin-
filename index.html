@@ -159,7 +159,8 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
 <nav><div class="wrap">
   <a href="#predictor">📈 Visa Bulletin Predictor</a>
   <a href="#mycase">📁 My Case Status</a>
-  <a href="#allcats">🗂️ All Family Categories</a>
+  <a href="#savedtab">🗂️ Saved Case Status</a>
+  <a href="#allcats">📋 All Family Categories</a>
   <a href="#howto">❓ How to get case JSON</a>
 </div></nav>
 
@@ -349,8 +350,10 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
       <span id="savedCases" style="font-size:14px;color:var(--muted)">none yet</span>
     </div>
     <div class="chips" id="savedChips"></div>
-    <div class="controls" style="margin-top:12px;align-items:center;gap:10px">
-      <button type="button" class="btn secondary small" id="exportCasesBtn">⬇️ Export saved cases</button>
+    <div class="controls" style="margin-top:12px;align-items:center;gap:10px;flex-wrap:wrap">
+      <button type="button" class="btn secondary small" id="exportCasesBtn">⬇️ Export JSON</button>
+      <button type="button" class="btn secondary small" id="exportExcelBtn">📊 Export Excel (.csv)</button>
+      <button type="button" class="btn secondary small" id="exportPdfBtn">📄 Export PDF</button>
       <button type="button" class="btn secondary small" id="importCasesBtn">⬆️ Import backup</button>
       <input type="file" id="importCasesFile" accept="application/json,.json" class="hidden">
       <label style="display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;color:var(--muted)">
@@ -358,12 +361,6 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
       </label>
     </div>
     <div id="casesMsg"></div>
-  </div>
-
-  <div class="card" style="margin-top:16px">
-    <h3>🗂️ Saved cases dashboard</h3>
-    <p class="hint" style="margin-bottom:10px">Every case saved in this browser, with its current stage, time idle and next deadline. Sorted so the cases that need attention come first.</p>
-    <div id="caseDashboard"></div>
   </div>
 
   <div id="caseResult" class="hidden">
@@ -391,9 +388,59 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
   </div>
 </section>
 
+<!-- ============ SAVED CASE STATUS TAB ============ -->
+<section id="savedtab">
+  <h2>3 · Saved case status &amp; scheduled checks</h2>
+  <p class="hint">Save multiple receipt numbers, set a <strong>weekly or monthly</strong> check schedule, view every saved case’s latest status and analysis, and export everything in <strong>JSON, Excel (.csv), or PDF</strong>.</p>
+
+  <div class="card">
+    <h3>➕ Save multiple case numbers &amp; schedule</h3>
+    <div class="controls">
+      <div class="field" style="flex:1;min-width:200px">
+        <label for="watchReceiptInput">Receipt number</label>
+        <input type="text" id="watchReceiptInput" placeholder="e.g. IOE0912345678" class="mono" autocomplete="off">
+      </div>
+      <div class="field" style="flex:1;min-width:180px">
+        <label for="watchLabelInput">Label / nickname (optional)</label>
+        <input type="text" id="watchLabelInput" placeholder="e.g. Mom I-130" autocomplete="off">
+      </div>
+      <button type="button" class="btn" id="addWatchBtn">+ Save case number</button>
+    </div>
+    <div class="controls" style="margin-top:12px;align-items:flex-end;gap:12px;flex-wrap:wrap">
+      <div class="field" style="min-width:200px">
+        <label for="checkScheduleSel">Auto-check reminder schedule</label>
+        <select id="checkScheduleSel">
+          <option value="off">Off (manual only)</option>
+          <option value="weekly" selected>Weekly (every 7 days)</option>
+          <option value="monthly">Monthly (every 30 days)</option>
+        </select>
+      </div>
+      <button type="button" class="btn navy small" id="checkDueNowBtn">⚡ Check due cases now</button>
+      <button type="button" class="btn secondary small" id="markAllCheckedBtn">✓ Mark all checked today</button>
+    </div>
+    <small class="note" style="display:block;margin-top:8px">Note: Because browsers block background fetching from <span class="mono">my.uscis.gov</span> (CORS + login), this tracker automatically checks which saved cases are due every time you open the page and lets you open their API tabs in one click.</small>
+    <div id="watchMsg" style="margin-top:8px"></div>
+    <div id="dueBanner" style="margin-top:10px"></div>
+    <div id="watchlistWrap" style="margin-top:12px"></div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+      <h3 style="margin:0">🗂️ Saved cases dashboard &amp; analysis</h3>
+      <div class="controls" style="margin:0;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn secondary small" id="exportJsonBtn2">⬇️ JSON</button>
+        <button type="button" class="btn secondary small" id="exportExcelBtn2">📊 Excel (.csv)</button>
+        <button type="button" class="btn secondary small" id="exportPdfBtn2">📄 PDF</button>
+      </div>
+    </div>
+    <p class="hint" style="margin-bottom:10px">Every case saved in this browser, with its current stage, time idle and next deadline. Sorted so the cases that need attention come first.</p>
+    <div id="caseDashboard"></div>
+  </div>
+</section>
+
 <!-- ============ ALL CATEGORIES ============ -->
 <section id="allcats">
-  <h2>3 · All family categories — latest bulletin (Nepal / ROW)</h2>
+  <h2>4 · All family categories — latest bulletin (Nepal / ROW)</h2>
   <p class="hint">One-click: click a row to load that category into the predictor above. Change the chargeability area in the predictor to compare other countries.</p>
   <div class="card"><div id="allCatsWrap"></div>
   <small class="note">“—” = not published as a date that month. Movement = change in cutoff vs previous bulletin.</small></div>
@@ -466,6 +513,7 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
 <footer><div class="wrap">
   <p><strong>Disclaimer:</strong> Estimates only — not legal advice and not affiliated with USCIS or the U.S. Department of State. Cutoff movement is unpredictable; treat every date here as a scenario.</p>
   <p>Data: Visa Bulletin dataset by <a href="https://github.com/armanckeser/visa-bulletin-data" target="_blank" rel="noopener">armanckeser/visa-bulletin-data</a> (CC0, daily GitHub Action). Event-code meanings: NIEM v5.0 dictionary via <a href="https://github.com/gsoosk/uscis-tracker" target="_blank" rel="noopener">gsoosk/uscis-tracker</a> (MIT). Case-JSON approach inspired by the same open-source project and <a href="https://github.com/humanstack/uscis-case-tracker" target="_blank" rel="noopener">humanstack/uscis-case-tracker</a> (MIT). Re-check the <a href="https://egov.uscis.gov/casestatus/landing.do" target="_blank" rel="noopener">official USCIS Case Status</a> page for authoritative status.</p>
+  <p style="margin-top:8px;font-weight:700">Designed &amp; developed by Santosh Phuyal</p>
 </div></footer>
 
 <script>
@@ -2230,6 +2278,7 @@ function setCategory(cat){
 
   /* saved-case backup + dashboard */
   $('exportCasesBtn').addEventListener('click', exportCases);
+  $('exportJsonBtn2').addEventListener('click', exportCases);
   $('importCasesBtn').addEventListener('click', function(){ $('importCasesFile').click(); });
   $('importCasesFile').addEventListener('change', function(){
     if(this.files && this.files[0]) importCases(this.files[0]);
@@ -2238,9 +2287,187 @@ function setCategory(cat){
   $('maskToggle').addEventListener('change', function(){
     $('casesMsg').innerHTML='';
     loadSaved();
+    renderWatchlist();
+  });
+
+  /* ---- Export Excel (.csv) & PDF (printable report) ---- */
+  function csvCell(v){
+    var s=String(v==null?'':v).replace(/"/g,'""');
+    return '"'+s+'"';
+  }
+  function exportExcel(){
+    var all=getSaved();
+    var keys=Object.keys(all);
+    if(!keys.length){ $('casesMsg').innerHTML='<div class="err">No saved cases to export yet.</div>'; return; }
+    var masked=$('maskToggle').checked;
+    var header=['Receipt','Form','Applicant','Submitted','Last Updated','Stage','Idle Days','Next Deadline','Action Required','Closed','Saved At'];
+    var rows=[header.map(csvCell).join(',')];
+    keys.forEach(function(k){
+      var item=all[k]||{};
+      var d=item.data||{};
+      var r=d.receiptNumber||k;
+      if(masked && CK) r=CK.maskReceipt(r);
+      var s=CK? CK.summarizeCase(d) : null;
+      var stage=(s&&s.stage)||'';
+      var idle=(s&&s.idleDays!=null)? s.idleDays : '';
+      var dl=(s&&s.nextDeadline&&s.nextDeadline.date)? s.nextDeadline.date : '';
+      rows.push([
+        r, d.formType||'', d.applicantName||'',
+        d.submissionDate||d.submissionTimestamp||'',
+        d.updatedAt||d.updatedAtTimestamp||'',
+        stage, idle, dl,
+        d.actionRequired?'Yes':'No',
+        d.closed?'Yes':'No',
+        item.savedAt||''
+      ].map(csvCell).join(','));
+    });
+    var blob=new Blob(['\uFEFF'+rows.join('\r\n')], {type:'text/csv;charset=utf-8;'});
+    var a=document.createElement('a');
+    a.href=URL.createObjectURL(blob);
+    a.download='uscis-cases-'+new Date().toISOString().slice(0,10)+'.csv';
+    a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
+    $('casesMsg').innerHTML='<div class="ok">✓ Exported '+keys.length+' case(s) to Excel CSV'+(masked?' (receipts masked)':'')+'.</div>';
+  }
+  function exportPdf(){
+    var all=getSaved();
+    var keys=Object.keys(all);
+    if(!keys.length){ $('casesMsg').innerHTML='<div class="err">No saved cases to export yet.</div>'; return; }
+    var masked=$('maskToggle').checked;
+    var rowsHtml=keys.map(function(k){
+      var item=all[k]||{};
+      var d=item.data||{};
+      var r=d.receiptNumber||k;
+      if(masked && CK) r=CK.maskReceipt(r);
+      var s=CK? CK.summarizeCase(d) : null;
+      return '<tr><td>'+esc(r)+'</td><td>'+esc(d.formType||'—')+'</td><td>'+esc((s&&s.stage)||'—')+'</td><td>'+esc(d.submissionDate||'—')+'</td><td>'+esc(d.updatedAt||'—')+'</td><td>'+esc((s&&s.idleDays!=null)?s.idleDays+'d':'—')+'</td><td>'+esc(d.actionRequired?'Yes':'No')+'</td></tr>';
+    }).join('');
+    var w=window.open('','_blank','width=900,height=700');
+    if(!w){ $('casesMsg').innerHTML='<div class="err">Popup blocked — allow popups to export PDF.</div>'; return; }
+    w.document.write('<!doctype html><'+'html><head><title>USCIS Saved Case Status Report</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#111}h1{font-size:20px;margin:0 0 6px}p{font-size:12px;color:#555;margin:0 0 16px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #ccc;padding:7px 8px;text-align:left}th{background:#f2f5f9}footer{margin-top:24px;font-size:11px;color:#666}</style></head><body><h1>USCIS Saved Case Status Report</h1><p>Generated '+esc(new Date().toLocaleString())+(masked?' · Receipt numbers masked':'')+'</p><table><thead><tr><th>Receipt</th><th>Form</th><th>Stage</th><th>Submitted</th><th>Updated</th><th>Idle</th><th>Action Required</th></tr></thead><tbody>'+rowsHtml+'</tbody></table><footer>Designed &amp; developed by Santosh Phuyal · Unofficial informational report</footer><'+'/body><'+'/html>');
+    w.document.close();
+    w.focus();
+    setTimeout(function(){ w.print(); }, 250);
+  }
+  $('exportExcelBtn').addEventListener('click', exportExcel);
+  $('exportExcelBtn2').addEventListener('click', exportExcel);
+  $('exportPdfBtn').addEventListener('click', exportPdf);
+  $('exportPdfBtn2').addEventListener('click', exportPdf);
+
+  /* ---- Multiple saved case numbers + Weekly/Monthly check schedule ---- */
+  function getWatchlist(){
+    try{ var arr=JSON.parse(localStorage.getItem('uscis.watchlist')||'[]'); return Array.isArray(arr)?arr:[]; }catch(e){ return []; }
+  }
+  function setWatchlist(arr){ localStorage.setItem('uscis.watchlist', JSON.stringify(arr)); }
+  function getSchedule(){ return localStorage.getItem('uscis.schedule')||'weekly'; }
+  function scheduleDays(s){ return s==='weekly'?7:(s==='monthly'?30:0); }
+  function isDue(item, sched){
+    var days=scheduleDays(sched);
+    if(!days) return false;
+    if(!item.lastChecked) return true;
+    var diff=(Date.now()-new Date(item.lastChecked).getTime())/86400000;
+    return diff>=days;
+  }
+  function nextDueLabel(item, sched){
+    var days=scheduleDays(sched);
+    if(!days) return 'Manual';
+    if(!item.lastChecked) return 'Due now';
+    var next=new Date(new Date(item.lastChecked).getTime()+days*86400000);
+    return next.getTime()<=Date.now()? 'Due now' : next.toISOString().slice(0,10);
+  }
+  function renderWatchlist(){
+    var list=getWatchlist();
+    var sched=getSchedule();
+    $('checkScheduleSel').value=sched;
+    var masked=$('maskToggle').checked;
+    var due=list.filter(function(it){ return isDue(it, sched); });
+    if(due.length && sched!=='off'){
+      $('dueBanner').innerHTML='<div class="callout amber">⏰ <strong>'+due.length+' saved case(s)</strong> are due for their '+esc(sched)+' check. Click <strong>Check due cases now</strong> to open their USCIS API tabs.</div>';
+    } else {
+      $('dueBanner').innerHTML='';
+    }
+    if(!list.length){
+      $('watchlistWrap').innerHTML='<p style="color:var(--muted);font-size:14px">No case numbers saved yet. Add one or more receipt numbers above.</p>';
+      return;
+    }
+    var savedAll=getSaved();
+    var rows=list.map(function(it, idx){
+      var display=masked && CK? CK.maskReceipt(it.receipt) : it.receipt;
+      var hasData=!!savedAll[it.receipt];
+      var dueFlag=isDue(it, sched);
+      var statusTxt=hasData? 'Analysed' : 'Pending JSON';
+      return '<tr>'+
+        '<td class="mono">'+esc(display)+'</td>'+
+        '<td>'+esc(it.label||'—')+'</td>'+
+        '<td>'+esc(statusTxt)+'</td>'+
+        '<td>'+esc(it.lastChecked? it.lastChecked.slice(0,10) : 'Never')+'</td>'+
+        '<td>'+(dueFlag?'<span class="tag amber">Due now</span>':esc(nextDueLabel(it, sched)))+'</td>'+
+        '<td style="white-space:nowrap">'+
+          '<button type="button" class="btn secondary small wl-api" data-idx="'+idx+'">API ↗</button> '+
+          '<button type="button" class="btn secondary small wl-check" data-idx="'+idx+'">✓ Checked</button> '+
+          '<button type="button" class="btn secondary small wl-del" data-idx="'+idx+'">✕</button>'+
+        '</td></tr>';
+    }).join('');
+    $('watchlistWrap').innerHTML='<div style="overflow-x:auto"><table><thead><tr><th>Receipt</th><th>Label</th><th>Status</th><th>Last checked</th><th>Next check</th><th>Actions</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+    Array.prototype.forEach.call($('watchlistWrap').querySelectorAll('.wl-api'), function(b){
+      b.addEventListener('click', function(){
+        var it=getWatchlist()[+b.getAttribute('data-idx')];
+        if(it) window.open(apiUrl(it.receipt), '_blank', 'noopener');
+      });
+    });
+    Array.prototype.forEach.call($('watchlistWrap').querySelectorAll('.wl-check'), function(b){
+      b.addEventListener('click', function(){
+        var arr=getWatchlist();
+        var i=+b.getAttribute('data-idx');
+        if(arr[i]){ arr[i].lastChecked=new Date().toISOString(); setWatchlist(arr); renderWatchlist(); }
+      });
+    });
+    Array.prototype.forEach.call($('watchlistWrap').querySelectorAll('.wl-del'), function(b){
+      b.addEventListener('click', function(){
+        var arr=getWatchlist();
+        arr.splice(+b.getAttribute('data-idx'), 1);
+        setWatchlist(arr);
+        renderWatchlist();
+      });
+    });
+  }
+  $('addWatchBtn').addEventListener('click', function(){
+    var v=CK? CK.validateReceipt($('watchReceiptInput').value) : {valid:true, value:($('watchReceiptInput').value||'').trim().toUpperCase()};
+    if(!v.valid){ $('watchMsg').innerHTML='<div class="err">'+(v.reason==='empty'?'Enter a receipt number.':esc(v.reason))+'</div>'; return; }
+    var arr=getWatchlist();
+    if(arr.some(function(it){ return it.receipt===v.value; })){
+      $('watchMsg').innerHTML='<div class="err">That receipt number is already in your list.</div>'; return;
+    }
+    arr.push({receipt:v.value, label:($('watchLabelInput').value||'').trim(), addedAt:new Date().toISOString(), lastChecked:null});
+    setWatchlist(arr);
+    $('watchReceiptInput').value='';
+    $('watchLabelInput').value='';
+    $('watchMsg').innerHTML='<div class="ok">✓ Added '+esc(v.value)+' to saved case numbers.</div>';
+    renderWatchlist();
+  });
+  $('checkScheduleSel').addEventListener('change', function(){
+    localStorage.setItem('uscis.schedule', this.value);
+    renderWatchlist();
+  });
+  $('checkDueNowBtn').addEventListener('click', function(){
+    var sched=getSchedule();
+    var arr=getWatchlist();
+    var due=arr.filter(function(it){ return isDue(it, sched); });
+    if(!due.length){ $('watchMsg').innerHTML='<div class="ok">No cases are due right now.</div>'; return; }
+    due.forEach(function(it){ window.open(apiUrl(it.receipt), '_blank', 'noopener'); });
+    $('watchMsg').innerHTML='<div class="ok">Opened '+due.length+' API tab(s). Paste each JSON in Section 2 to update its saved snapshot.</div>';
+  });
+  $('markAllCheckedBtn').addEventListener('click', function(){
+    var arr=getWatchlist();
+    var now=new Date().toISOString();
+    arr.forEach(function(it){ it.lastChecked=now; });
+    setWatchlist(arr);
+    renderWatchlist();
+    $('watchMsg').innerHTML='<div class="ok">✓ Marked all saved case numbers as checked today.</div>';
   });
 
   loadSaved();
+  renderWatchlist();
   renderPredictor();
 })();
 })();
