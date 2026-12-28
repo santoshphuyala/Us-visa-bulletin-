@@ -1938,12 +1938,69 @@ function renderCase(d){
   if(d.receiptNumber) $('receiptInput').value=d.receiptNumber;
 }
 /* ---------------- saved cases: storage, dashboard, backup ---------------- */
+/* ---- IndexedDB key-value store with in-memory cache + localStorage fallback ---- */
+var _idbCache={};
+var _idbDb=null;
+function _idbPut(k, v){
+  _idbCache[k]=v;
+  if(_idbDb){
+    try{
+      var tx=_idbDb.transaction('kv','readwrite');
+      tx.objectStore('kv').put(v, k);
+    }catch(e){}
+  }
+  try{ localStorage.setItem(k, v); }catch(e){}
+}
+function _idbGet(k, fallback){
+  if(Object.prototype.hasOwnProperty.call(_idbCache, k)) return _idbCache[k];
+  try{
+    var ls=localStorage.getItem(k);
+    if(ls!==null){ _idbCache[k]=ls; return ls; }
+  }catch(e){}
+  return fallback;
+}
+function _idbInit(onReady){
+  if(!window.indexedDB){ if(onReady) onReady(); return; }
+  try{
+    var req=window.indexedDB.open('uscis_tracker_db', 1);
+    req.onupgradeneeded=function(){
+      var db=req.result;
+      if(!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+    };
+    req.onsuccess=function(){
+      _idbDb=req.result;
+      try{
+        var tx=_idbDb.transaction('kv','readonly');
+        var st=tx.objectStore('kv');
+        var cur=st.openCursor();
+        cur.onsuccess=function(){
+          var c=cur.result;
+          if(c){ _idbCache[c.key]=c.value; c.continue(); }
+          else {
+            ['uscis.savedCases','uscis.watchlist','uscis.schedule'].forEach(function(k){
+              if(!Object.prototype.hasOwnProperty.call(_idbCache,k)){
+                try{
+                  var ls=localStorage.getItem(k);
+                  if(ls!==null) _idbPut(k, ls);
+                }catch(e){}
+              }
+            });
+            if(onReady) onReady();
+          }
+        };
+        cur.onerror=function(){ if(onReady) onReady(); };
+      }catch(e){ if(onReady) onReady(); }
+    };
+    req.onerror=function(){ if(onReady) onReady(); };
+  }catch(e){ if(onReady) onReady(); }
+}
+
 function getSaved(){
   var all={};
-  try{ all=JSON.parse(localStorage.getItem('uscis.savedCases')||'{}'); }catch(e){ all={}; }
+  try{ all=JSON.parse(_idbGet('uscis.savedCases','{}')); }catch(e){ all={}; }
   return all && typeof all==='object' ? all : {};
 }
-function setSaved(all){ localStorage.setItem('uscis.savedCases', JSON.stringify(all)); }
+function setSaved(all){ _idbPut('uscis.savedCases', JSON.stringify(all)); }
 
 /* B1 — stage rail with days-in-stage */
 function renderStageBlock(d){
@@ -2307,10 +2364,10 @@ function setCategory(cat){
       var d=item.data||{};
       var r=d.receiptNumber||k;
       if(masked && CK) r=CK.maskReceipt(r);
-      var s=CK? CK.summarizeCase(d) : null;
-      var stage=(s&&s.stage)||'';
-      var idle=(s&&s.idleDays!=null)? s.idleDays : '';
-      var dl=(s&&s.nextDeadline&&s.nextDeadline.date)? s.nextDeadline.date : '';
+      var s=CK && CK.summary? CK.summary(d) : null;
+      var stage=(s&&s.stageLabel)||'';
+      var idle=(s&&s.daysIdle!=null)? s.daysIdle : '';
+      var dl=(s&&s.nextDeadline&&s.nextDeadline.dueISO)? s.nextDeadline.dueISO : '';
       rows.push([
         r, d.formType||'', d.applicantName||'',
         d.submissionDate||d.submissionTimestamp||'',
@@ -2325,7 +2382,9 @@ function setCategory(cat){
     var a=document.createElement('a');
     a.href=URL.createObjectURL(blob);
     a.download='uscis-cases-'+new Date().toISOString().slice(0,10)+'.csv';
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
     setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1000);
     $('casesMsg').innerHTML='<div class="ok">✓ Exported '+keys.length+' case(s) to Excel CSV'+(masked?' (receipts masked)':'')+'.</div>';
   }
@@ -2339,8 +2398,8 @@ function setCategory(cat){
       var d=item.data||{};
       var r=d.receiptNumber||k;
       if(masked && CK) r=CK.maskReceipt(r);
-      var s=CK? CK.summarizeCase(d) : null;
-      return '<tr><td>'+esc(r)+'</td><td>'+esc(d.formType||'—')+'</td><td>'+esc((s&&s.stage)||'—')+'</td><td>'+esc(d.submissionDate||'—')+'</td><td>'+esc(d.updatedAt||'—')+'</td><td>'+esc((s&&s.idleDays!=null)?s.idleDays+'d':'—')+'</td><td>'+esc(d.actionRequired?'Yes':'No')+'</td></tr>';
+      var s=CK && CK.summary? CK.summary(d) : null;
+      return '<tr><td>'+esc(r)+'</td><td>'+esc(d.formType||'—')+'</td><td>'+esc((s&&s.stageLabel)||'—')+'</td><td>'+esc(d.submissionDate||'—')+'</td><td>'+esc(d.updatedAt||'—')+'</td><td>'+esc((s&&s.daysIdle!=null)?s.daysIdle+'d':'—')+'</td><td>'+esc(d.actionRequired?'Yes':'No')+'</td></tr>';
     }).join('');
     var w=window.open('','_blank','width=900,height=700');
     if(!w){ $('casesMsg').innerHTML='<div class="err">Popup blocked — allow popups to export PDF.</div>'; return; }
@@ -2356,10 +2415,10 @@ function setCategory(cat){
 
   /* ---- Multiple saved case numbers + Weekly/Monthly check schedule ---- */
   function getWatchlist(){
-    try{ var arr=JSON.parse(localStorage.getItem('uscis.watchlist')||'[]'); return Array.isArray(arr)?arr:[]; }catch(e){ return []; }
+    try{ var arr=JSON.parse(_idbGet('uscis.watchlist','[]')); return Array.isArray(arr)?arr:[]; }catch(e){ return []; }
   }
-  function setWatchlist(arr){ localStorage.setItem('uscis.watchlist', JSON.stringify(arr)); }
-  function getSchedule(){ return localStorage.getItem('uscis.schedule')||'weekly'; }
+  function setWatchlist(arr){ _idbPut('uscis.watchlist', JSON.stringify(arr)); }
+  function getSchedule(){ return _idbGet('uscis.schedule','weekly'); }
   function scheduleDays(s){ return s==='weekly'?7:(s==='monthly'?30:0); }
   function isDue(item, sched){
     var days=scheduleDays(sched);
@@ -2446,7 +2505,7 @@ function setCategory(cat){
     renderWatchlist();
   });
   $('checkScheduleSel').addEventListener('change', function(){
-    localStorage.setItem('uscis.schedule', this.value);
+    _idbPut('uscis.schedule', this.value);
     renderWatchlist();
   });
   $('checkDueNowBtn').addEventListener('click', function(){
@@ -2469,6 +2528,10 @@ function setCategory(cat){
   loadSaved();
   renderWatchlist();
   renderPredictor();
+  _idbInit(function(){
+    loadSaved();
+    renderWatchlist();
+  });
 })();
 })();
 </script>
