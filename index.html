@@ -1803,6 +1803,7 @@ var currentCase=null, currentIsSample=false;
 function normalizeCase(raw){
   if(!raw||typeof raw!=='object') return null;
   var d = Array.isArray(raw)? (raw[0]||{}) : raw;
+  if(d.data && typeof d.data==='object'){ /* USCIS API wrapper: { data: { ... } } */ d=d.data; }
   if(d.case){ /* possible wrapper */ d=d.case; }
   if(!d.receiptNumber && !d.formType && !d.events && !d.statusTitle && !d.historicalCaseStatuses) return null;
   return d;
