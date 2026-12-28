@@ -306,24 +306,40 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
   <p class="hint">USCIS does not offer a public API for personal cases, so this tracker reads the same JSON your logged-in USCIS account already returns (the approach used by the open-source <em>gsoosk/uscis-tracker</em>). Paste the JSON below — everything is decoded <strong>in your browser only</strong>; nothing is sent anywhere. Cases are saved in this browser’s local storage.</p>
 
   <div class="card">
-    <h3>Optional: open the official USCIS status page</h3>
+    <h3>⚡ Quick Fetch — Enter Receipt Number</h3>
     <div class="controls">
       <div class="field" style="flex:1;min-width:230px">
         <label for="receiptInput">Receipt number (e.g. IOE0912345678)</label>
         <input type="text" id="receiptInput" placeholder="IOE + 10 digits" class="mono" autocomplete="off">
       </div>
-      <button type="button" class="btn navy" id="openOfficialBtn">Open official USCIS page ↗</button>
-      <button type="button" class="btn secondary" id="copyLinkBtn">Copy link</button>
+      <button type="button" class="btn" id="openApiBtn">Open USCIS API →</button>
+      <button type="button" class="btn secondary" id="copyApiUrlBtn">Copy API URL</button>
     </div>
-    <small class="note">Browsers block direct fetching of egov.uscis.gov (CORS + login), so the official check stays a one-click hand-off. For a full event timeline, paste the account JSON below.</small>
+    <div class="controls" style="margin-top:8px">
+      <button type="button" class="btn navy small" id="openOfficialBtn">Open official USCIS page ↗</button>
+      <button type="button" class="btn secondary small" id="copyLinkBtn">Copy public link</button>
+      <a href="https://myaccount.uscis.gov/sign-in" target="_blank" rel="noopener" class="btn secondary small" style="text-decoration:none">Sign in to myaccount.uscis.gov ↗</a>
+    </div>
+    <div class="callout blue" style="margin-top:12px">
+      <strong>How Quick Fetch works (same approach as uscis-tracker.github.io):</strong>
+      <ol style="margin:6px 0 6px 18px;padding:0;line-height:1.55">
+        <li>Enter your <strong>receipt number</strong> above (starts with <span class="mono">IOE</span> followed by digits).</li>
+        <li>Make sure you are <strong>already signed in</strong> to <a href="https://myaccount.uscis.gov/sign-in" target="_blank" rel="noopener">myaccount.uscis.gov</a> in another tab in this same browser session.</li>
+        <li>Click <strong>Open USCIS API →</strong> — raw JSON loads in a new tab at <span class="mono" id="apiUrlPreview">https://my.uscis.gov/account/case-service/api/cases/IOE09XXXXXXXX</span>.</li>
+        <li>Press <strong>Ctrl+A</strong> (or Cmd+A) then <strong>Ctrl+C</strong> (or Cmd+C) in that tab, then paste (<strong>Ctrl+V</strong>) into the box below and click <strong>Analyse case</strong>.</li>
+      </ol>
+      <small class="note">Due to browser security (CORS), a third-party page cannot auto-fetch directly from <span class="mono">my.uscis.gov</span>. Opening the API URL in your authenticated browser session is the fastest, safest way — nothing is ever sent to a server.</small>
+    </div>
     <div id="linkMsg"></div>
   </div>
 
   <div class="card" style="margin-top:16px">
-    <h3>Paste your USCIS case JSON</h3>
+    <h3>Paste or upload your USCIS case JSON</h3>
     <textarea id="jsonInput" placeholder='Paste JSON from my.uscis.gov here — e.g. the response of /account/case-service/api/cases/&lt;receipt&gt; …'></textarea>
     <div class="controls" style="margin-top:10px">
       <button type="button" class="btn" id="parseBtn">Analyse case</button>
+      <button type="button" class="btn navy" id="uploadJsonBtn">📂 Upload JSON file</button>
+      <input type="file" id="jsonFileInput" accept="application/json,.json" class="hidden">
       <button type="button" class="btn secondary" id="sampleBtn">Load sample I-130 case</button>
       <button type="button" class="btn secondary" id="clearBtn">Clear</button>
     </div>
@@ -387,7 +403,22 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
 <section id="howto">
   <h2>4 · How to get your case JSON (2 minutes)</h2>
   <details class="card" open>
-    <summary>Method A — bookmarklet (easiest, while logged in) ▸</summary>
+    <summary>Method A — direct USCIS API link (easiest, works everywhere) ▸</summary>
+    <div class="inner">
+      <ol>
+        <li>Sign in to your USCIS account at <a href="https://myaccount.uscis.gov/sign-in" target="_blank" rel="noopener"><strong>https://myaccount.uscis.gov/sign-in</strong></a>.</li>
+        <li>After signing in, open a <strong>new browser tab</strong> and go to (replace the receipt number with your own):<br>
+          <span class="mono">https://my.uscis.gov/account/case-service/api/cases/IOE09XXXXXXXX</span><br>
+          (Or use the <strong>Quick Fetch</strong> button in Section 2 above to open it automatically.)
+        </li>
+        <li>The browser displays the raw JSON response. Press <strong>Ctrl+A</strong> (Cmd+A), <strong>Ctrl+C</strong> (Cmd+C), and paste (<strong>Ctrl+V</strong>) into the text area in Section 2 — or save the page as <span class="mono">.json</span> and click <strong>Upload JSON file</strong>.</li>
+        <li>Click <strong>Analyse case</strong>.</li>
+      </ol>
+      <p>🔒 Privacy: You must be signed in to USCIS in the same browser session. The JSON loads directly from USCIS to your browser — this tool never stores or transmits your data to any server.</p>
+    </div>
+  </details>
+  <details class="card" style="margin-top:12px">
+    <summary>Method B — bookmarklet (one-click copy while logged in) ▸</summary>
     <div class="inner">
       <ol>
         <li>Log in at <strong>my.uscis.gov</strong> and open your case page.</li>
@@ -401,7 +432,7 @@ small.note{display:block;color:var(--muted);font-size:12.5px;margin-top:6px}
     </div>
   </details>
   <details class="card" style="margin-top:12px">
-    <summary>Method B — browser DevTools Network tab ▸</summary>
+    <summary>Method C — browser DevTools Network tab ▸</summary>
     <div class="inner">
       <ol>
         <li>Log in at <strong>my.uscis.gov</strong>, open your case, press <span class="mono">F12</span> → <strong>Network</strong> tab, reload the page.</li>
@@ -2095,6 +2126,25 @@ function setCategory(cat){
     return v.value;
   }
   function officialUrl(){ var r=($('receiptInput').value||'').trim().toUpperCase().replace(/\s+/g,''); return r? 'https://egov.uscis.gov/casestatus/mycasestatus.do?appReceiptNum='+encodeURIComponent(r) : ''; }
+  function apiUrl(r){ return 'https://my.uscis.gov/account/case-service/api/cases/'+encodeURIComponent(r); }
+  function updateApiPreview(){
+    var raw=($('receiptInput').value||'').trim().toUpperCase().replace(/\s+/g,'');
+    var el=$('apiUrlPreview');
+    if(el) el.textContent=raw? apiUrl(raw) : 'https://my.uscis.gov/account/case-service/api/cases/IOE09XXXXXXXX';
+  }
+  $('receiptInput').addEventListener('input', updateApiPreview);
+  $('openApiBtn').addEventListener('click',function(){
+    var r=receiptCheck();
+    if(!r){ return; }
+    $('linkMsg').innerHTML='<div class="ok">Opened API tab for <span class="mono">'+esc(r)+'</span>. Sign in to myaccount.uscis.gov first if prompted, then press <strong>Ctrl+A</strong>, <strong>Ctrl+C</strong>, and paste below.</div>';
+    window.open(apiUrl(r),'_blank','noopener');
+  });
+  $('copyApiUrlBtn').addEventListener('click',function(){
+    var r=receiptCheck();
+    if(!r){ return; }
+    var url=apiUrl(r);
+    if(navigator.clipboard) navigator.clipboard.writeText(url).then(function(){ $('linkMsg').innerHTML='<div class="ok">API URL copied: <span class="mono">'+esc(url)+'</span></div>'; });
+  });
   $('openOfficialBtn').addEventListener('click',function(){
     var r=receiptCheck();
     if(!r){ return; }
@@ -2105,6 +2155,23 @@ function setCategory(cat){
     var r=receiptCheck();
     if(!r){ return; }
     if(navigator.clipboard) navigator.clipboard.writeText('https://egov.uscis.gov/casestatus/mycasestatus.do?appReceiptNum='+encodeURIComponent(r)).then(function(){ $('linkMsg').innerHTML='<div class="ok">Link copied.</div>'; });
+  });
+
+  /* upload JSON file */
+  $('uploadJsonBtn').addEventListener('click',function(){ $('jsonFileInput').click(); });
+  $('jsonFileInput').addEventListener('change',function(){
+    var file=this.files && this.files[0];
+    this.value='';
+    if(!file) return;
+    var reader=new FileReader();
+    reader.onload=function(){
+      $('jsonInput').value=String(reader.result||'');
+      $('parseBtn').click();
+    };
+    reader.onerror=function(){
+      $('parseMsg').innerHTML='<div class="err">Could not read the selected file.</div>';
+    };
+    reader.readAsText(file);
   });
 
   /* parse JSON */
